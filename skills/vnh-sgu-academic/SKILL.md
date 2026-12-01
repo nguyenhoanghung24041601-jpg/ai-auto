@@ -11,7 +11,7 @@ description: Trợ lý học thuật chuyên sâu cho ngành Việt Nam học (K
   - `TEXT_PDF` (≥ 80 ký tự/trang) → xuất thẳng `.md` kèm mốc `<!-- Trang X -->` vào `textbooks/<mon>/<sach>.md`, cập nhật `textbooks/CATALOG.md` (`READY`). Không dùng AI convert lại hay đọc nguyên file PDF thô.
   - `SCAN_PDF` (< 80 ký tự/trang) → cắt khúc 20 trang/file vào `textbooks/<mon>/_chunks/<sach>/` + `manifest.json` + `ocr_prompt.txt` (`PENDING_OCR`) để OCR trên Gemini Web, sau đó chạy `merge-chunk` ghép vào `textbooks/<mon>/<sach>.md` cho đến khi `READY`.
 - **Thứ bậc tri thức bắt buộc trước khi trả lời:**
-  1. Đọc mục lục nhẹ `textbooks/CATALOG.md` (không nạp cả cuốn `.md` dày vào context) và kiểm tra Google Drive `A.I auto/` (`gdrive readonly ls 1PXKzsdE1hMPyATDQPtmoMKPjADuYkSGu`).
+  1. Đọc mục lục nhẹ `textbooks/CATALOG.md` (không nạp cả cuốn `.md` dày vào context) và kiểm tra kho sách Google Drive `Kim Ngan` (`gdrive readonly ls 1XjbyVo-x2Sp3bAZ9TZIZ3l2N32OoUFSM`).
   2. **Tầng 1 — Giáo trình môn học (`[Theo giáo trình môn học]`):** Nếu có sách `READY` của môn học trong `textbooks/`, dùng `rg -n` (hoặc Python) truy vấn đúng đoạn liên quan, ưu tiên tuyệt đối định nghĩa/số liệu/quan điểm của giáo trình và trích dẫn rõ trang `(Giáo trình ..., tr. X)` theo mốc `<!-- Trang X -->`.
   3. **Tầng 2 — Nguồn bổ sung bên ngoài (`[Nguồn bổ sung bên ngoài]`):** Chỉ tra cứu ngoài bằng `firecrawl` (`scrape`/`search`/`crawl`/`map` cho nguồn tiếng Việt chuẩn như `sguedu.io.vn`, `fir.sgu.edu.vn`, cổng văn bản luật, Cục Du lịch, VJOL, UNESCO), `literature-search-openalex` hoặc `google_search` khi giáo trình thiếu dữ kiện; ghi rõ phần nào giáo trình thiếu.
 - **Độ chính xác tuyệt đối:** Không bịa đặt số trang, trích dẫn nguyên văn, năm xuất bản, niên đại lịch sử, mã học phần hoặc link PDF.
@@ -51,7 +51,7 @@ Xuất file Markdown vào `exam-prep/<ma-hoac-ten-mon>.md` gồm đủ 4 phần:
    - Nếu có ảnh: xem ảnh bằng `view_file` (hoặc tải từ Drive nếu nằm trên Drive), đọc toàn bộ tên sách, phụ đề, tác giả/chủ biên, NXB, năm tái bản, ISBN.
    - Xác minh tên sách chính xác qua `google_search` / `firecrawl`.
 2. **Tìm kiếm theo 3 tầng ưu tiên:**
-   - Tầng 1: Kiểm tra `textbooks/CATALOG.md`, Google Drive `A.I auto/` và repo hiện tại.
+   - Tầng 1: Kiểm tra `textbooks/CATALOG.md`, kho sách Google Drive `Kim Ngan` (`1XjbyVo-x2Sp3bAZ9TZIZ3l2N32OoUFSM`) và repo hiện tại.
    - Tầng 2: Tìm trên Trung tâm học liệu SGU (`site:sguedu.io.vn`), kho học liệu đại học (`site:edu.vn`), Thư viện Quốc gia, OER Việt Nam, Google Books.
    - Tầng 3: Tìm kiếm nâng cao (`"<tên sách>" "<tác giả>" filetype:pdf` hoặc `site:archive.org`).
 3. **Báo cáo kết quả trung thực:**

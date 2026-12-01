@@ -36,12 +36,12 @@ vnh-sgu/
 1. **Giải bài tập & Tiểu luận chuyên ngành:** Triển khai theo cấu trúc học thuật SGU, có dẫn chứng thực tiễn, trích dẫn rõ ràng và gắn nhãn độ tin cậy.
 2. **Tạo & Giải đề cương ôn thi cuối kỳ:** Xây dựng đủ 4 lớp (*Ma trận Bloom → Bảng đối chiếu → Ngân hàng câu hỏi & đáp án → Đề thi thử & bẫy thường gặp*).
 3. **Lập dàn ý & Xuất code thuyết trình (PPTX / HTML):** Thiết kế slide súc tích kèm Speaker Notes chi tiết và code hoàn chỉnh (`python-pptx` hoặc HTML5 tương tác).
-4. **Tra cứu sách & tìm PDF từ ảnh / tên sách / NXB / tác giả:** Nhận diện thư mục chuẩn, ưu tiên kiểm tra Google Drive `A.I auto/` và Trung tâm Học liệu SGU (`sguedu.io.vn`), chỉ trả về nguồn hợp pháp đã kiểm chứng.
+4. **Tra cứu sách & tìm PDF từ ảnh / tên sách / NXB / tác giả:** Nhận diện thư mục chuẩn, ưu tiên kiểm tra `textbooks/CATALOG.md`, kho sách Google Drive `Kim Ngan` (`1XjbyVo-x2Sp3bAZ9TZIZ3l2N32OoUFSM`) và Trung tâm Học liệu SGU (`sguedu.io.vn`), chỉ trả về nguồn hợp pháp đã kiểm chứng.
 
 ---
 
 ## ⚡ Cách sử dụng khi bắt đầu phiên chat mới
 
-1. Chọn project `A.I auto/` và chuyển sang nhánh **`vnh-sgu`**.
-2. Mở file [`INIT_PROMPT.md`](INIT_PROMPT.md), copy **Prompt Khởi Tạo Chuẩn** và dán vào tin nhắn đầu tiên.
-3. Gửi kèm đề bài, tên môn học, slide cũ trên Drive, hoặc ảnh bìa giáo trình bạn cần tìm.
+1. Gắn kho sách Drive **`Kim Ngan`** (`1XjbyVo-x2Sp3bAZ9TZIZ3l2N32OoUFSM`) + repo `ai-auto` vào Project và chuyển sang nhánh **`vnh-sgu`**.
+2. Mở file [`INIT_PROMPT.md`](INIT_PROMPT.md), copy **Prompt Khởi Tạo Chuẩn** và dán vào tin nhắn đầu tiên (hoặc gửi thẳng yêu cầu — `AGENTS.md` sẽ tự động nạp quy chuẩn).
+3. Gửi kèm đề bài, tên môn học, tài liệu trên Drive `Kim Ngan`, hoặc ảnh bìa giáo trình bạn cần tìm.

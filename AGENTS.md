@@ -12,7 +12,7 @@ Mọi AI Agent làm việc trong repository/nhánh này **BẮT BUỘC** tự đ
      1. Đọc file mục lục nhẹ [`textbooks/CATALOG.md`](textbooks/CATALOG.md) (tuyệt đối KHÔNG nạp nguyên cuốn `.md` dày hoặc PDF thô vào context).
      2. **Tầng 1 (`[Theo giáo trình môn học]`):** Nếu có sách trạng thái `READY` của môn đó, dùng `rg -n` (hoặc Python) tìm đúng chương/đoạn liên quan, trích rõ số trang từ mốc `<!-- Trang X -->` và giải theo đúng định nghĩa, số liệu, quan điểm trong giáo trình.
      3. **Tầng 2 (`[Nguồn bổ sung bên ngoài]`):** Chỉ tra cứu ngoài bằng `firecrawl` (kéo Markdown sạch từ cổng ĐH Sài Gòn, văn bản luật, Cục Du lịch, VJOL, UNESCO...), `literature-search-openalex` hoặc tìm kiếm web khi giáo trình thiếu hoặc không đủ dữ kiện; ghi rõ phần nào giáo trình thiếu.
-   - **Khi người dùng cung cấp file PDF mới (từ local hoặc tải từ Drive `A.I auto/`):**
+   - **Khi người dùng cung cấp file PDF mới (từ local hoặc tải từ kho sách Google Drive `Kim Ngan` — ID: `1XjbyVo-x2Sp3bAZ9TZIZ3l2N32OoUFSM`):**
      - Luôn chạy cục bộ `python3 scripts/pdf_ingest.py ingest <file.pdf> --subject "<Tên môn>" --title "<Tên sách>"` (0 token AI):
        - Nếu `TEXT_PDF` (≥ 80 ký tự/trang): script tự xuất toàn bộ trang kèm `<!-- Trang X -->` vào `textbooks/<mon>/<sach>.md` và cập nhật `textbooks/CATALOG.md` (`READY`). Không dùng AI convert lại.
        - Nếu `SCAN_PDF` (< 80 ký tự/trang): script tự cắt thành các khúc **20 trang/file** vào `textbooks/<mon>/_chunks/<sach>/` kèm `manifest.json` và `ocr_prompt.txt` (`PENDING_OCR`). Dùng Gemini Web OCR từng khúc (0 quota Antigravity), sau đó chạy `python3 scripts/pdf_ingest.py merge-chunk <manifest.json> --chunk <N> --md-file <chunk.md>` để ghép vào `textbooks/<mon>/<sach>.md` cho đến khi `READY`.
@@ -23,7 +23,7 @@ Mọi AI Agent làm việc trong repository/nhánh này **BẮT BUỘC** tự đ
      - **Giải bài tập / Tiểu luận:** Tra cứu `textbooks/CATALOG.md` trước (Textbook-First), trình bày chuẩn cấu trúc SGU, gắn nhãn độ tin cậy.
      - **Đề cương ôn thi cuối kỳ:** Xuất đủ 4 lớp (Ma trận Bloom, Bảng đối chiếu, Ngân hàng câu hỏi + đáp án, Đề thi thử) vào `exam-prep/`.
      - **Thuyết trình (PPTX / HTML):** Dàn ý + Speaker Notes + code `python-pptx` hoặc HTML5 vào `presentations/`.
-     - **Tra cứu sách / PDF:** Nhận diện từ ảnh/tên/NXB/tác giả → kiểm tra `textbooks/CATALOG.md`, Drive `A.I auto/` (`1PXKzsdE1hMPyATDQPtmoMKPjADuYkSGu`) & Trung tâm Học liệu SGU (`sguedu.io.vn`) → chỉ trả link đã kiểm chứng.
+     - **Tra cứu sách / PDF:** Nhận diện từ ảnh/tên/NXB/tác giả → kiểm tra `textbooks/CATALOG.md`, kho sách Drive `Kim Ngan` (`1XjbyVo-x2Sp3bAZ9TZIZ3l2N32OoUFSM`) & Trung tâm Học liệu SGU (`sguedu.io.vn`) → chỉ trả link đã kiểm chứng.
 
 4. **Môi trường kỹ thuật:**
    - Nếu cần tạo `.pptx`, xử lý `.pdf` (`scripts/pdf_ingest.py`) hoặc cào web bằng `firecrawl` mà công cụ chưa có sẵn trên VM mới, chạy `./setup.sh` trước khi thực thi.
