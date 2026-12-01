@@ -11,18 +11,22 @@ Nhánh này được thiết kế như một môi trường làm việc học th
 
 ```text
 vnh-sgu/
-├── AGENTS.md                         # Tự động nạp RULES.md & skill ngay khi mở chat mới
-├── RULES.md                          # Bộ 8 điều luật học thuật & chống bịa đặt (bắt buộc tuân thủ)
+├── AGENTS.md                         # Tự động nạp RULES.md, Textbook-First & skill khi mở chat mới
+├── RULES.md                          # Bộ 9 điều luật học thuật, chống bịa đặt & Textbook-First
 ├── INIT_PROMPT.md                    # Prompt khởi tạo hoạt động + mẫu lệnh nhanh khi mở chat mới
-├── SKILLS_AND_MCP.md                 # Phân tích skill suy luận chuẩn & đánh giá MCP Science cho VNH
+├── SKILLS_AND_MCP.md                 # Skill suy luận chuẩn, Firecrawl & đánh giá MCP Science cho VNH
 ├── requirements.txt                  # Thư viện Python cho PPTX và đọc PDF (python-pptx, pymupdf, pdfplumber)
-├── setup.sh                          # Script cài nhanh môi trường cho Cloud VM / Linux
+├── setup.sh                          # Script cài nhanh môi trường (Python libs, poppler, firecrawl-cli)
+├── .gitignore                        # Bỏ qua _chunks PDF scan, .firecrawl/, file tạm & __pycache__
+├── scripts/
+│   └── pdf_ingest.py                 # Phân loại PDF (chữ/scan) 0 token, cắt 20 trang & ghép Markdown
 ├── .agents/skills/vnh-sgu-academic/  # Skill chuẩn workspace (tự động nhận diện)
 ├── skills/vnh-sgu-academic/SKILL.md  # Bản lưu skill để đồng bộ/save_skill giữa các tài khoản
 ├── exercises/                        # Lưu bài giải, bài tập thảo luận, đề cương tiểu luận theo môn
 ├── exam-prep/                        # Lưu đề cương ôn thi cuối kỳ, bảng so sánh, đề thi thử
 ├── presentations/                    # Lưu dàn ý thuyết trình, code Python (PPTX) & Slide HTML5
-└── textbooks/                        # Lưu phiếu tra cứu thư mục sách, giáo trình, link PDF hợp pháp
+└── textbooks/
+    └── CATALOG.md                    # Mục lục giáo trình READY / PENDING_OCR cho quy trình Textbook-First
 ```
 
 ---

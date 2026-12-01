@@ -24,4 +24,14 @@ else
   echo "[OK] pdftotext đã có sẵn."
 fi
 
+if ! command -v firecrawl >/dev/null 2>&1; then
+  if command -v npm >/dev/null 2>&1; then
+    npm install -g firecrawl-cli --silent || echo "[WARN] Không cài được firecrawl-cli global; có thể dùng npx firecrawl-cli."
+  else
+    echo "[WARN] Không có npm để cài firecrawl-cli."
+  fi
+else
+  echo "[OK] firecrawl-cli đã có sẵn."
+fi
+
 echo "=== Hoàn tất kiểm tra môi trường ==="

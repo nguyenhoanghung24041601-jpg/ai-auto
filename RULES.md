@@ -98,3 +98,18 @@ Khi người dùng cung cấp **ảnh bìa/trang sách, tên sách, NXB, tác gi
 3. **Nguyên tắc về MCP Science:**
    - Không ép dùng các MCP chuyên ngành STEM/Y-Sinh (arXiv, PubMed, BioMCP...) cho câu hỏi thuần Việt Nam học vì độ phủ tài liệu tiếng Việt & KHXH&NV gần như bằng 0.
    - Chỉ kích hoạt các MCP nghiên cứu học thuật (như OpenAlex, Crossref, Semantic Scholar, Sequential Thinking, Zotero, PDF/OCR) khi làm **tiểu luận/NCKH có trích dẫn quốc tế (Du lịch học, Nhân học, Di sản UNESCO)** hoặc cần **chuỗi suy luận kiểm chứng đa bước**.
+
+---
+
+## ĐIỀU 9: THỨ BẬC TRI THỨC `TEXTBOOK-FIRST`, TỰ ĐỘNG NẠP PDF & TÍCH HỢP FIRECRAWL
+1. **Quy trình xử lý PDF tiết kiệm token (0 token AI cho bước phân loại & trích xuất chữ):**
+   - Mọi giáo trình/tài liệu `.pdf` đưa vào học tập phải chạy qua `python3 scripts/pdf_ingest.py` trước khi AI đọc:
+     - **`TEXT_PDF` (trung bình ≥ 80 ký tự/trang):** Trích xuất trực tiếp bằng `pymupdf` kèm mốc `<!-- Trang X -->` vào `textbooks/<mon>/<sach>.md`, cập nhật `textbooks/CATALOG.md` (`READY`). Tuyệt đối không dùng AI đọc/convert lại toàn bộ file PDF thô.
+     - **`SCAN_PDF` (< 80 ký tự/trang):** Tự động cắt thành từng khúc **20 trang/file** vào `textbooks/<mon>/_chunks/<sach>/` kèm `manifest.json` và `ocr_prompt.txt` (`PENDING_OCR`) để OCR qua Gemini Web (0 quota Antigravity), sau đó ghép lại bằng lệnh `merge-chunk` cho tới trạng thái `READY`.
+2. **Thứ bậc tra cứu tri thức bắt buộc (`Textbook-First`):**
+   - Trước khi giải bài tập, làm đề cương hay viết tiểu luận/khóa luận, AI **bắt buộc** đọc mục lục nhẹ `textbooks/CATALOG.md` trước (không nạp cả cuốn `.md` dày vào context).
+   - **Tầng 1 — Giáo trình môn học trong `textbooks/` (`[Theo giáo trình môn học]`):** Ưu tiên tuyệt đối. Nếu môn học đã có sách trạng thái `READY`, dùng `rg -n` (hoặc Python) truy vấn đúng chương/đoạn liên quan, giải theo **đúng định nghĩa, số liệu, quan điểm của giáo trình**, và trích dẫn rõ số trang theo mốc `<!-- Trang X -->` (VD: `(Giáo trình ..., tr. X)`).
+   - **Tầng 2 — Nguồn bổ sung bên ngoài (`[Nguồn bổ sung bên ngoài]`):** Chỉ kích hoạt khi giáo trình trong `textbooks/` thiếu dữ kiện, thiếu cập nhật hoặc môn học chưa có sách `READY`. Khi bổ sung phải ghi rõ phần nào giáo trình chưa đề cập và ưu tiên:
+     - **`firecrawl`** (`firecrawl scrape` / `search` / `crawl` / `map`): Cào nguyên văn Markdown sạch từ cổng ĐH Sài Gòn (`sguedu.io.vn`, `fir.sgu.edu.vn`, `daotao.sgu.edu.vn`), cổng TTĐT/văn bản luật (Luật Di sản văn hóa, Luật Du lịch), Cục Du lịch Quốc gia, tạp chí khoa học Việt Nam (VJOL), trang UNESCO... để kiểm chứng CoV chính xác.
+     - **`literature-search-openalex` / `google_search` / `google:browse`:** Dùng cho bài báo quốc tế (Du lịch di sản, Nhân học, Đông Nam Á học) hoặc đối chiếu thư mục chuẩn.
+

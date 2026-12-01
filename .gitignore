@@ -1,0 +1,5 @@
+textbooks/*/_chunks/
+.firecrawl/
+*.tmp.md
+__pycache__/
+.venv/
