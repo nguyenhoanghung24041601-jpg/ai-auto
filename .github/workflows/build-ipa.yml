@@ -1,0 +1,111 @@
+name: Build LX Music iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - lx_music_ios_init
+    tags:
+      - 'v*'
+
+jobs:
+  referee-gate:
+    name: Referee 3-Layer & Config Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Referee 3-Layer Gate
+        run: npm run referee
+
+      - name: Run Full Test Suite
+        run: npm test
+
+      - name: Verify iOS Info.plist Config in app.json
+        run: |
+          node -e "
+            const cfg = require('./app.json').expo;
+            const plist = cfg.ios.infoPlist;
+            if (!cfg.ios.bundleIdentifier) throw new Error('Missing bundleIdentifier');
+            if (!Array.isArray(plist.UIBackgroundModes) || !plist.UIBackgroundModes.includes('audio')) {
+              throw new Error('Missing UIBackgroundModes: audio');
+            }
+            if (!plist.NSAppTransportSecurity || plist.NSAppTransportSecurity.NSAllowsArbitraryLoads !== true) {
+              throw new Error('Missing NSAppTransportSecurity.NSAllowsArbitraryLoads');
+            }
+            console.log('Verified iOS config:', cfg.ios.bundleIdentifier, plist.UIBackgroundModes);
+          "
+
+  build-ipa:
+    name: Build Unsigned IPA (macos-latest)
+    runs-on: macos-latest
+    needs: referee-gate
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Expo Prebuild iOS
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Verify generated Info.plist
+        run: |
+          PLIST_PATH=$(find ios -maxdepth 2 -name "Info.plist" | head -n 1)
+          echo "Checking $PLIST_PATH"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$PLIST_PATH"
+          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$PLIST_PATH"
+
+      - name: Install CocoaPods
+        run: |
+          cd ios
+          pod install
+
+      - name: Build Unsigned Release Archive
+        run: |
+          cd ios
+          set -o pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          xcodebuild -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            archive -archivePath build/LXMusic.xcarchive
+
+      - name: Package LXMusic-iOS-unsigned.ipa
+        run: |
+          mkdir -p ios/Payload output
+          cp -R ios/build/LXMusic.xcarchive/Products/Applications/*.app ios/Payload/
+          cd ios
+          zip -r ../output/LXMusic-iOS-unsigned.ipa Payload
+          ls -lh ../output/LXMusic-iOS-unsigned.ipa
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LXMusic-iOS-unsigned.ipa
+          path: output/LXMusic-iOS-unsigned.ipa
+          retention-days: 30
