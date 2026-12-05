@@ -1,4 +1,10 @@
 export { exportIosPortableData, importLxData } from './lxDataImporter';
+export {
+  decodeLxmcBytes,
+  decodeLxmcText,
+  importFromLxmcBytes,
+  importFromLxmcText,
+} from './lxmcDecoder';
 export { ImporterError } from './types';
 export type {
   ImportStats,
