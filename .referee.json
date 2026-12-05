@@ -1,0 +1,75 @@
+{
+  "name": "lx-music-ios",
+  "enabled": true,
+  "watchPaths": [
+    "src",
+    "app",
+    "tests",
+    "package.json",
+    "tsconfig.json",
+    "app.json",
+    ".github"
+  ],
+  "requiredFiles": [
+    "package.json",
+    "tsconfig.json",
+    "app.json",
+    "eslint.config.mjs",
+    "vitest.config.ts",
+    ".github/workflows/build-ios.yml",
+    "docs/ARCHITECTURE.md",
+    "docs/FEATURE_MATRIX_V1.md",
+    "docs/REFEREE_SPEC.md",
+    "src/core/custom-source/runtime.ts",
+    "src/core/queue/queueEngine.ts",
+    "src/core/importer/lxDataImporter.ts",
+    "tests/truth/customSource.truth.test.ts",
+    "tests/truth/queueEngine.truth.test.ts",
+    "tests/truth/lxDataImporter.truth.test.ts"
+  ],
+  "forbiddenRegex": [
+    {
+      "globs": ["src/**/*.ts", "src/**/*.tsx", "app/**/*.ts", "app/**/*.tsx"],
+      "pattern": "(?:from\\s+['\"]|require\\s*\\(\\s*['\"])(?:node:)?(?:fs|path|os|child_process|http|https|net|tls|dgram|vm|worker_threads|cluster|readline|electron|sqlite3|better-sqlite3)(?:['\"/])",
+      "message": "Cấm import module Node-only trong src/ hoặc app/ (không chạy được trên iOS Hermes)"
+    },
+    {
+      "globs": ["src/**/*.ts", "src/**/*.tsx", "app/**/*.ts", "app/**/*.tsx"],
+      "pattern": "(?:from\\s+['\"]|require\\s*\\(\\s*['\"])(?:node:)?(?:crypto|zlib|stream|buffer)['\"]",
+      "message": "Cấm import built-in Node crypto/zlib/stream/buffer; hãy dùng pure-JS/Expo (pako, crypto-js, Uint8Array)"
+    },
+    {
+      "globs": ["src/**/*.ts", "src/**/*.tsx", "app/**/*.ts", "app/**/*.tsx"],
+      "pattern": "(?:TODO_MOCK|MOCK_MUSIC_URL|FAKE_AUDIO_URL|placeholder_audio|dummyTrack|FIXME_STUB|https?://(?:example\\.com|mock\\.local|fake\\.music))",
+      "message": "Cấm mock/stub/placeholder giả trong mã nguồn production"
+    },
+    {
+      "globs": ["app/**/*.ts", "app/**/*.tsx"],
+      "pattern": "\\b(?:LyricView|LyricsScreen|DesktopLyric|LyricOverlay|showLyric)\\b",
+      "message": "Lyrics = OUT_OF_SCOPE_V1: cấm thêm UI/logic hiển thị lời nhạc ở v1"
+    },
+    {
+      "globs": ["src/**/*.ts", "src/**/*.tsx", "app/**/*.ts", "app/**/*.tsx"],
+      "pattern": "@ts-ignore|@ts-nocheck",
+      "message": "Cấm dùng @ts-ignore hoặc @ts-nocheck"
+    }
+  ],
+  "commands": [
+    {
+      "name": "TypeScript Typecheck",
+      "command": "npm run typecheck",
+      "timeout": 20
+    },
+    {
+      "name": "ESLint Hygiene",
+      "command": "npm run lint",
+      "timeout": 20
+    },
+    {
+      "name": "Frozen Truth Invariants",
+      "command": "npm run test:truth",
+      "timeout": 25,
+      "mustNotContain": "FAIL"
+    }
+  ]
+}

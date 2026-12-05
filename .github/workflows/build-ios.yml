@@ -1,0 +1,63 @@
+name: Build iOS Sideload IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  referee-gate:
+    name: Referee 3-Layer Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run referee
+
+  build-unsigned-ipa:
+    name: Build Unsigned IPA (Sideload)
+    runs-on: macos-latest
+    needs: referee-gate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Expo Prebuild iOS
+        run: npx expo prebuild --platform ios --clean
+      - name: Install CocoaPods
+        run: |
+          cd ios
+          pod install
+      - name: Archive Unsigned Release
+        run: |
+          cd ios
+          set -o pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          xcodebuild -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            archive -archivePath build/LXMusic.xcarchive
+      - name: Package IPA
+        run: |
+          mkdir -p ios/Payload output
+          cp -R ios/build/LXMusic.xcarchive/Products/Applications/*.app ios/Payload/
+          cd ios
+          zip -r ../output/LXMusic-iOS-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lx-music-ios-unsigned-ipa
+          path: output/LXMusic-iOS-unsigned.ipa
