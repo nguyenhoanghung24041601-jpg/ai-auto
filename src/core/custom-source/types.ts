@@ -123,6 +123,7 @@ export interface LxApi {
   readonly env: 'mobile' | 'desktop';
   readonly version: string;
   readonly currentScriptInfo: CustomSourceMetadata;
+  readonly currentScript: CustomSourceMetadata;
   readonly utils: LxUtils;
   request(
     url: string,

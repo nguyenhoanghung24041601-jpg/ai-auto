@@ -15,7 +15,20 @@ export {
   isValidAudioUrl,
   LX_EVENT_NAMES,
 } from './runtime';
+export {
+  buildQualityFallbackChain,
+  createCustomSourceManager,
+  CustomSourceManager,
+  QUALITY_PRIORITY,
+} from './sourceManager';
 export { CustomSourceError } from './types';
+export type {
+  AddSourceOptions,
+  CustomSourceInitStatus,
+  CustomSourceManagerOptions,
+  ManagedSourceSummary,
+  ResolvedMusicUrl,
+} from './sourceManager';
 export type {
   ActiveV1SourceAction,
   AudioQuality,

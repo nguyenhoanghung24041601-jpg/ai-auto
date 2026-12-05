@@ -352,6 +352,7 @@ export async function createCustomSourceRuntime(
     env: 'mobile',
     version: '2.0.0',
     currentScriptInfo: metadata,
+    currentScript: metadata,
     utils,
     request: lxRequest,
     on(eventName: string, handler: LxRequestHandler): void {
