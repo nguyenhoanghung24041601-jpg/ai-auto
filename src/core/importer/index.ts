@@ -1,4 +1,8 @@
-export { exportIosPortableData, importLxData } from './lxDataImporter';
+export {
+  exportIosPortableData,
+  exportPlayListV2LxmcBytes,
+  importLxData,
+} from './lxDataImporter';
 export {
   decodeLxmcBytes,
   decodeLxmcText,

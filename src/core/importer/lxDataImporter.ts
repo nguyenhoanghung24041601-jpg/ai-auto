@@ -1,4 +1,9 @@
-import { decodeCustomSourceScript, parseScriptMetadata } from '../custom-source';
+import { gzip } from 'pako';
+import {
+  decodeCustomSourceScript,
+  parseScriptMetadata,
+  utf8ToBytes,
+} from '../custom-source';
 import {
   ImportedCustomSource,
   ImportedLibrary,
@@ -557,4 +562,42 @@ export function exportIosPortableData(
     searchHistory: library.searchHistory,
     settings: library.settings,
   };
+}
+
+export function exportPlayListV2LxmcBytes(library: ImportedLibrary): Uint8Array {
+  const toDesktopTrack = (t: NormalizedTrack) => ({
+    id: t.id,
+    name: t.name,
+    singer: t.singer,
+    source: t.source,
+    interval: t.interval,
+    meta: {
+      songId: t.meta.songId,
+      albumName: t.meta.albumName,
+      picUrl: t.meta.picUrl,
+      ...(t.meta.albumId ? { albumId: t.meta.albumId } : {}),
+      ...(t.meta.hash ? { hash: t.meta.hash } : {}),
+      ...(t.meta.albumAudioId ? { albumAudioId: t.meta.albumAudioId } : {}),
+      ...(t.meta.strMediaMid ? { strMediaMid: t.meta.strMediaMid } : {}),
+      ...(t.meta.albumMid ? { albumMid: t.meta.albumMid } : {}),
+      qualitys: t.meta.qualitys,
+    },
+  });
+
+  const payload = {
+    type: 'playList_v2',
+    data: [
+      { id: 'default', name: '试听列表', list: library.defaultList.map(toDesktopTrack) },
+      { id: 'love', name: '我的收藏', list: library.loveList.map(toDesktopTrack) },
+      ...library.userLists.map((pl) => ({
+        id: pl.id,
+        name: pl.name,
+        source: pl.source,
+        sourceListId: pl.sourceListId,
+        list: pl.tracks.map(toDesktopTrack),
+      })),
+    ],
+  };
+
+  return gzip(utf8ToBytes(JSON.stringify(payload)));
 }

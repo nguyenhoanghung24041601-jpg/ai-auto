@@ -314,6 +314,20 @@ export class CustomSourceManager {
     return Array.from(this.records.values()).map((r) => this.toSummary(r));
   }
 
+  exportPersistedRecords(): Array<{
+    id: string;
+    rawScript: string;
+    enabled: boolean;
+    originUrl?: string;
+  }> {
+    return Array.from(this.records.values()).map((r) => ({
+      id: r.id,
+      rawScript: r.rawScript,
+      enabled: r.enabled,
+      ...(r.originUrl ? { originUrl: r.originUrl } : {}),
+    }));
+  }
+
   getSource(id: string): ManagedSourceSummary | null {
     const record = this.records.get(id);
     return record ? this.toSummary(record) : null;

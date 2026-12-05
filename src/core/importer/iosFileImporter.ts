@@ -65,3 +65,18 @@ export async function sharePortableBackupJson(
   }
   return target.uri;
 }
+
+export async function sharePlayListV2Lxmc(bytes: Uint8Array): Promise<string> {
+  const fileName = `lx_list_ios_${Date.now()}.lxmc`;
+  const target = new File(Paths.cache, fileName);
+  target.create({ overwrite: true });
+  target.write(bytes);
+
+  if (await Sharing.isAvailableAsync()) {
+    await Sharing.shareAsync(target.uri, {
+      mimeType: 'application/octet-stream',
+      dialogTitle: 'Xuất danh sách .lxmc cho LX Music PC',
+    });
+  }
+  return target.uri;
+}
