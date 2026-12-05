@@ -18,6 +18,16 @@ function isZlibOrGzipBytes(bytes: Uint8Array): boolean {
   return false;
 }
 
+function unwrapDoubleSerializedJson(parsed: unknown): unknown {
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      return JSON.parse(trimmed) as unknown;
+    }
+  }
+  return parsed;
+}
+
 export function decodeLxmcBytes(bytes: Uint8Array): unknown {
   if (bytes.length === 0) {
     throw new ImporterError('Backup file is empty');
@@ -37,7 +47,7 @@ export function decodeLxmcBytes(bytes: Uint8Array): unknown {
   if (isJsonStartByte(sliced[0])) {
     const text = bytesToUtf8(sliced);
     try {
-      return JSON.parse(text) as unknown;
+      return unwrapDoubleSerializedJson(JSON.parse(text) as unknown);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new ImporterError(`Invalid JSON backup: ${msg}`);
@@ -48,7 +58,7 @@ export function decodeLxmcBytes(bytes: Uint8Array): unknown {
     try {
       const inflated = inflate(sliced);
       const text = bytesToUtf8(inflated);
-      return JSON.parse(text) as unknown;
+      return unwrapDoubleSerializedJson(JSON.parse(text) as unknown);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new ImporterError(`Failed to decompress .lxmc backup: ${msg}`);
@@ -68,7 +78,7 @@ export function decodeLxmcText(rawText: string): unknown {
 
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try {
-      return JSON.parse(trimmed) as unknown;
+      return unwrapDoubleSerializedJson(JSON.parse(trimmed) as unknown);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new ImporterError(`Invalid JSON backup text: ${msg}`);
@@ -80,9 +90,9 @@ export function decodeLxmcText(rawText: string): unknown {
     const binary = base64ToBytes(payload);
     if (isZlibOrGzipBytes(binary)) {
       const inflated = inflate(binary);
-      return JSON.parse(bytesToUtf8(inflated)) as unknown;
+      return unwrapDoubleSerializedJson(JSON.parse(bytesToUtf8(inflated)) as unknown);
     }
-    return JSON.parse(bytesToUtf8(binary)) as unknown;
+    return unwrapDoubleSerializedJson(JSON.parse(bytesToUtf8(binary)) as unknown);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ImporterError(`Unable to parse .lxmc / backup payload: ${msg}`);

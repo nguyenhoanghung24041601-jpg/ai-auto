@@ -351,45 +351,96 @@ function importFromDesktopBackup(backup: LxDesktopBackupInput): ImportedLibrary 
   const warnings: string[] = [];
   let ignoredLyricsCount = 0;
 
-  const payload = isRecord(backup.data) ? backup.data : backup;
   const convertTrackList = (rawList: unknown): NormalizedTrack[] => {
     if (!Array.isArray(rawList)) return [];
     const out: NormalizedTrack[] = [];
     for (const item of rawList) {
       if (!isRecord(item)) continue;
       const trackObj = item as LxBackupTrackInput;
-      if (!trackObj.id) continue;
+      const trackId =
+        trackObj.id ??
+        (isRecord(trackObj.meta) ? asOptionalString(trackObj.meta.songId) : undefined);
+      if (!trackId) continue;
       ignoredLyricsCount += countLyricFields(trackObj);
-      out.push(normalizeTrack(trackObj, warnings));
+      out.push(normalizeTrack({ ...trackObj, id: String(trackId) }, warnings));
     }
     return deduplicateTracks(out);
   };
 
-  const defaultList = convertTrackList(payload.defaultList);
-  const loveList = convertTrackList(payload.loveList);
-
+  let defaultList: NormalizedTrack[] = [];
+  let loveList: NormalizedTrack[] = [];
   const userLists: NormalizedPlaylist[] = [];
-  const rawUserLists = Array.isArray(payload.userList)
-    ? (payload.userList as LxBackupListInput[])
-    : [];
-  rawUserLists.forEach((pl, idx) => {
-    if (!pl || typeof pl !== 'object') return;
-    userLists.push({
-      id: pl.id ?? `imported_${idx}`,
-      name: pl.name ?? `Playlist ${idx + 1}`,
-      source: pl.source ?? null,
-      sourceListId: pl.sourceListId ?? null,
-      position: idx,
-      tracks: convertTrackList(pl.list),
-    });
-  });
 
-  const customSources = importUserApis(payload.userApis, warnings);
-  const settingObj = isRecord(payload.setting) ? payload.setting : undefined;
+  const absorbPlaylistArray = (lists: unknown[]) => {
+    lists.forEach((entry) => {
+      if (!isRecord(entry)) return;
+      const pl = entry as LxBackupListInput;
+      const tracks = convertTrackList(pl.list);
+      if (pl.id === 'default') {
+        defaultList = deduplicateTracks([...defaultList, ...tracks]);
+      } else if (pl.id === 'love') {
+        loveList = deduplicateTracks([...loveList, ...tracks]);
+      } else {
+        userLists.push({
+          id: pl.id ?? `imported_${userLists.length}`,
+          name: pl.name ?? `Playlist ${userLists.length + 1}`,
+          source: pl.source ?? null,
+          sourceListId: pl.sourceListId ?? null,
+          position: userLists.length,
+          tracks,
+        });
+      }
+    });
+  };
+
+  if (Array.isArray(backup.playList)) {
+    // LX Music Desktop v2 allData / allData_v2 format: { type: 'allData_v2', setting, playList: [...] }
+    absorbPlaylistArray(backup.playList);
+  } else if (Array.isArray(backup.data)) {
+    // LX Music Desktop playList / playList_v2 format: { type: 'playList_v2', data: [...] }
+    absorbPlaylistArray(backup.data);
+  } else if (isRecord(backup.data) && Array.isArray(backup.data.list)) {
+    // LX Music Desktop single-list export: { type: 'playListPart_v2' | 'defautlList', data: { id, name, list: [...] } }
+    const part = backup.data as LxBackupListInput;
+    const partId = backup.type === 'defautlList' ? 'default' : part.id;
+    absorbPlaylistArray([{ ...part, id: partId }]);
+  }
+
+  const payloadObj = isRecord(backup.data) ? backup.data : backup;
+  if (Array.isArray(payloadObj.defaultList)) {
+    defaultList = deduplicateTracks([
+      ...defaultList,
+      ...convertTrackList(payloadObj.defaultList),
+    ]);
+  }
+  if (Array.isArray(payloadObj.loveList)) {
+    loveList = deduplicateTracks([
+      ...loveList,
+      ...convertTrackList(payloadObj.loveList),
+    ]);
+  }
+  if (Array.isArray(payloadObj.userList)) {
+    absorbPlaylistArray(payloadObj.userList);
+  }
+
+  const userApisSource =
+    (isRecord(backup.data) && Array.isArray(backup.data.userApis)
+      ? backup.data.userApis
+      : undefined) ?? backup.userApis;
+  const customSources = importUserApis(userApisSource, warnings);
+
+  const settingObj =
+    (isRecord(backup.data) && isRecord(backup.data.setting)
+      ? backup.data.setting
+      : undefined) ?? (isRecord(backup.setting) ? backup.setting : undefined);
   const { settings, ignoredLyricConfigKeys } = extractSettingsAndCountLyrics(settingObj);
   ignoredLyricsCount += ignoredLyricConfigKeys;
 
-  const searchHistory = normalizeSearchHistory(payload.searchHistoryList);
+  const searchHistorySource =
+    (isRecord(backup.data) && Array.isArray(backup.data.searchHistoryList)
+      ? backup.data.searchHistoryList
+      : undefined) ?? backup.searchHistoryList;
+  const searchHistory = normalizeSearchHistory(searchHistorySource);
 
   return {
     defaultList,
@@ -454,6 +505,10 @@ function importFromIosPortable(portable: LxIosPortableExport): ImportedLibrary {
 }
 
 export function importLxData(input: unknown): ImportedLibrary {
+  if (Array.isArray(input)) {
+    return importFromDesktopBackup({ type: 'playList_v2', data: input as LxBackupListInput[] });
+  }
+
   if (!isRecord(input)) {
     throw new ImporterError('Import payload must be a JSON object');
   }
@@ -468,8 +523,14 @@ export function importLxData(input: unknown): ImportedLibrary {
 
   if (
     input.type === 'allData' ||
+    input.type === 'allData_v2' ||
+    input.type === 'playList' ||
     input.type === 'playList_v2' ||
+    input.type === 'playListPart' ||
     input.type === 'playListPart_v2' ||
+    input.type === 'defautlList' ||
+    Array.isArray(input.playList) ||
+    Array.isArray(input.data) ||
     isRecord(input.data) ||
     Array.isArray(input.defaultList) ||
     Array.isArray(input.loveList) ||

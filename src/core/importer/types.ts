@@ -88,15 +88,31 @@ export interface LxBackupListInput {
 }
 
 export interface LxDesktopBackupInput {
-  type?: 'allData' | 'playList_v2' | 'playListPart_v2' | string;
-  data?: {
-    defaultList?: LxBackupTrackInput[];
-    loveList?: LxBackupTrackInput[];
-    userList?: LxBackupListInput[];
-    userApis?: LxUserApiEntry[];
-    setting?: Record<string, unknown>;
-    searchHistoryList?: unknown[];
-  };
+  type?:
+    | 'allData'
+    | 'allData_v2'
+    | 'playList'
+    | 'playList_v2'
+    | 'playListPart'
+    | 'playListPart_v2'
+    | 'defautlList'
+    | string;
+  data?:
+    | {
+        defaultList?: LxBackupTrackInput[];
+        loveList?: LxBackupTrackInput[];
+        userList?: LxBackupListInput[];
+        userApis?: LxUserApiEntry[];
+        setting?: Record<string, unknown>;
+        searchHistoryList?: unknown[];
+        id?: string;
+        name?: string;
+        source?: string | null;
+        sourceListId?: string | null;
+        list?: LxBackupTrackInput[];
+      }
+    | LxBackupListInput[];
+  playList?: LxBackupListInput[];
   defaultList?: LxBackupTrackInput[];
   loveList?: LxBackupTrackInput[];
   userList?: LxBackupListInput[];
