@@ -1,23 +1,35 @@
 import { useState } from 'react';
 import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ListMusic,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+} from 'lucide-react-native';
+import {
   Alert,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlaylistPickerModal } from '../../src/components/PlaylistPickerModal';
 import { TrackRow } from '../../src/components/TrackRow';
 import { PlayableTrack } from '../../src/core/player';
 import { useAppStore, UserPlaylist } from '../../src/store/useAppStore';
-import { getTheme } from '../../src/theme/theme';
+import { getListBottomInset, getTheme } from '../../src/theme/theme';
 
 type LibraryTab = 'love' | 'default' | 'playlists' | 'recent';
 
 export default function LibraryScreen() {
+  const insets = useSafeAreaInsets();
   const themeMode = useAppStore((s) => s.themeMode);
   const loveList = useAppStore((s) => s.loveList);
   const defaultList = useAppStore((s) => s.defaultList);
@@ -32,6 +44,7 @@ export default function LibraryScreen() {
   const toggleFavorite = useAppStore((s) => s.toggleFavorite);
 
   const theme = getTheme(themeMode);
+  const bottomInset = getListBottomInset(insets.bottom, Boolean(currentTrackId));
 
   const [tab, setTab] = useState<LibraryTab>('love');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
@@ -73,46 +86,69 @@ export default function LibraryScreen() {
     ]);
   };
 
+  const tabs: ReadonlyArray<{ key: LibraryTab; label: string; count: number }> = [
+    { key: 'love', label: 'Yêu thích', count: loveList.length },
+    { key: 'default', label: 'Mặc định', count: defaultList.length },
+    { key: 'playlists', label: 'Playlist', count: userLists.length },
+    { key: 'recent', label: 'Gần đây', count: recentHistory.length },
+  ];
+
   return (
     <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: theme.bg }]}>
       <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]}>Thư viện cá nhân</Text>
+        <Text style={[styles.title, { color: theme.text }]}>Thư viện</Text>
       </View>
 
-      <View style={[styles.tabsRow, { borderBottomColor: theme.border }]}>
-        {(
-          [
-            ['love', `Yêu thích (${loveList.length})`],
-            ['default', `Mặc định (${defaultList.length})`],
-            ['playlists', `Playlist (${userLists.length})`],
-            ['recent', `Gần đây (${recentHistory.length})`],
-          ] as const
-        ).map(([key, label]) => {
-          const active = tab === key;
-          return (
-            <Pressable
-              key={key}
-              onPress={() => {
-                setTab(key);
-                setSelectedPlaylistId(null);
-              }}
-              style={[
-                styles.tabBtn,
-                active && { borderBottomColor: theme.accent, borderBottomWidth: 2 },
-              ]}
-            >
-              <Text
-                style={{
-                  color: active ? theme.accent : theme.textSecondary,
-                  fontSize: 12,
-                  fontWeight: '700',
+      <View style={[styles.railWrap, { borderBottomColor: theme.border }]}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsRow}
+          style={styles.tabsScroll}
+        >
+          {tabs.map((item) => {
+            const active = tab === item.key;
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => {
+                  setTab(item.key);
+                  setSelectedPlaylistId(null);
                 }}
+                style={({ pressed }) => [
+                  styles.tabChip,
+                  {
+                    backgroundColor: active ? theme.primaryBtnBg : theme.surface,
+                    borderColor: active ? theme.primaryBtnBg : theme.border,
+                  },
+                  pressed && styles.pressed,
+                ]}
               >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.tabLabel,
+                    { color: active ? theme.primaryBtnText : theme.textSecondary },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.tabCount,
+                    {
+                      color: active ? theme.primaryBtnText : theme.textMuted,
+                      opacity: active ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  {item.count}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {tab === 'playlists' && !selectedPlaylist ? (
@@ -121,8 +157,10 @@ export default function LibraryScreen() {
             <TextInput
               value={newPlaylistName}
               onChangeText={setNewPlaylistName}
-              placeholder="Tên playlist mới..."
+              placeholder="Tên playlist mới"
               placeholderTextColor={theme.textMuted}
+              returnKeyType="done"
+              onSubmitEditing={handleCreatePlaylist}
               style={[
                 styles.input,
                 {
@@ -134,20 +172,25 @@ export default function LibraryScreen() {
             />
             <Pressable
               onPress={handleCreatePlaylist}
-              style={[styles.createBtn, { backgroundColor: theme.accent }]}
+              style={({ pressed }) => [
+                styles.createBtn,
+                { backgroundColor: theme.accent },
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 13 }}>+ Tạo</Text>
+              <Plus size={16} color={theme.accentText} strokeWidth={2} />
+              <Text style={[styles.createBtnText, { color: theme.accentText }]}>Tạo</Text>
             </Pressable>
           </View>
 
           <FlatList
             data={userLists}
             keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.listPad}
+            contentContainerStyle={[styles.playlistList, { paddingBottom: bottomInset }]}
             ListEmptyComponent={
               <View style={styles.empty}>
-                <Text style={{ color: theme.textMuted }}>
-                  Chưa có playlist tự tạo. Tạo mới hoặc Import từ PC ở mục Cài đặt.
+                <Text style={[styles.emptyText, { color: theme.textMuted }]}>
+                  Chưa có playlist. Tạo mới ở trên hoặc đồng bộ từ PC trong Cài đặt.
                 </Text>
               </View>
             }
@@ -163,6 +206,12 @@ export default function LibraryScreen() {
                     <TextInput
                       value={renameText}
                       onChangeText={setRenameText}
+                      autoFocus
+                      returnKeyType="done"
+                      onSubmitEditing={() => {
+                        renamePlaylist(item.id, renameText);
+                        setRenamingId(null);
+                      }}
                       style={[
                         styles.input,
                         {
@@ -177,39 +226,65 @@ export default function LibraryScreen() {
                         renamePlaylist(item.id, renameText);
                         setRenamingId(null);
                       }}
-                      style={[styles.createBtn, { backgroundColor: theme.accent }]}
+                      style={({ pressed }) => [
+                        styles.saveBtn,
+                        { backgroundColor: theme.accent },
+                        pressed && styles.pressed,
+                      ]}
                     >
-                      <Text style={{ color: '#ffffff', fontWeight: '700' }}>Lưu</Text>
+                      <Check size={17} color={theme.accentText} strokeWidth={2} />
                     </Pressable>
                   </View>
                 ) : (
                   <View style={styles.playlistRow}>
                     <Pressable
                       onPress={() => setSelectedPlaylistId(item.id)}
-                      style={styles.flex}
+                      style={styles.playlistMain}
                     >
-                      <Text style={[styles.playlistName, { color: theme.text }]}>
-                        {item.name}
-                      </Text>
-                      <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }}>
-                        {item.tracks.length} bài hát
-                      </Text>
+                      <View
+                        style={[
+                          styles.playlistIcon,
+                          { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+                        ]}
+                      >
+                        <ListMusic size={18} color={theme.accent} strokeWidth={1.75} />
+                      </View>
+                      <View style={styles.flex}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.playlistName, { color: theme.text }]}
+                        >
+                          {item.name}
+                        </Text>
+                        <Text style={[styles.playlistCount, { color: theme.textSecondary }]}>
+                          {item.tracks.length} bài hát
+                        </Text>
+                      </View>
                     </Pressable>
+
                     <View style={styles.plActions}>
                       <Pressable
                         onPress={() => {
                           setRenamingId(item.id);
                           setRenameText(item.name);
                         }}
-                        style={styles.smallBtn}
+                        accessibilityLabel="Đổi tên playlist"
+                        style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
                       >
-                        <Text style={{ color: theme.textSecondary, fontSize: 12 }}>Sửa</Text>
+                        <Pencil size={16} color={theme.textSecondary} strokeWidth={1.75} />
                       </Pressable>
                       <Pressable
                         onPress={() => confirmDeletePlaylist(item)}
-                        style={styles.smallBtn}
+                        accessibilityLabel="Xóa playlist"
+                        style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
                       >
-                        <Text style={{ color: theme.danger, fontSize: 12 }}>Xóa</Text>
+                        <Trash2 size={16} color={theme.danger} strokeWidth={1.75} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setSelectedPlaylistId(item.id)}
+                        style={styles.chevronBtn}
+                      >
+                        <ChevronRight size={17} color={theme.textMuted} strokeWidth={1.75} />
                       </Pressable>
                     </View>
                   </View>
@@ -220,40 +295,56 @@ export default function LibraryScreen() {
         </View>
       ) : (
         <View style={styles.flex}>
-          {selectedPlaylist && (
+          {selectedPlaylist ? (
             <View style={[styles.subHeader, { borderBottomColor: theme.border }]}>
-              <Pressable onPress={() => setSelectedPlaylistId(null)}>
-                <Text style={{ color: theme.accent, fontWeight: '700' }}>‹ Danh sách</Text>
+              <Pressable
+                onPress={() => setSelectedPlaylistId(null)}
+                style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+              >
+                <ChevronLeft size={18} color={theme.accent} strokeWidth={2} />
+                <Text style={[styles.backText, { color: theme.accent }]}>Playlist</Text>
               </Pressable>
               <Text numberOfLines={1} style={[styles.subTitle, { color: theme.text }]}>
-                {selectedPlaylist.name} ({selectedPlaylist.tracks.length})
+                {selectedPlaylist.name}
               </Text>
             </View>
-          )}
+          ) : null}
 
-          {activeTracks.length > 0 && (
+          {activeTracks.length > 0 ? (
             <View style={styles.playAllRow}>
-              <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+              <Text style={[styles.countLabel, { color: theme.textSecondary }]}>
                 {activeTracks.length} bài hát
               </Text>
               <Pressable
                 onPress={() => void playTracks(activeTracks, 0)}
-                style={[styles.playAllBtn, { backgroundColor: theme.accent }]}
+                style={({ pressed }) => [
+                  styles.playAllBtn,
+                  { backgroundColor: theme.accent },
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>
-                  ▶ Phát tất cả
+                <Play
+                  size={13}
+                  color={theme.accentText}
+                  fill={theme.accentText}
+                  strokeWidth={2}
+                />
+                <Text style={[styles.playAllText, { color: theme.accentText }]}>
+                  Phát tất cả
                 </Text>
               </Pressable>
             </View>
-          )}
+          ) : null}
 
           <FlatList
             data={activeTracks}
             keyExtractor={(item, idx) => `${item.id}_${idx}`}
-            contentContainerStyle={styles.listPad}
+            contentContainerStyle={{ paddingBottom: bottomInset }}
             ListEmptyComponent={
               <View style={styles.empty}>
-                <Text style={{ color: theme.textMuted }}>Danh sách đang trống</Text>
+                <Text style={[styles.emptyText, { color: theme.textMuted }]}>
+                  Danh sách đang trống
+                </Text>
               </View>
             }
             renderItem={({ item, index }) => (
@@ -284,21 +375,57 @@ export default function LibraryScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   flex: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 },
-  title: { fontSize: 20, fontWeight: '700' },
-  tabsRow: {
-    flexDirection: 'row',
+  header: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 10,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '500',
+    lineHeight: 34,
+    letterSpacing: -0.4,
+  },
+  railWrap: {
+    flexShrink: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  tabBtn: {
-    flex: 1,
+  tabsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  tabsRow: {
+    paddingHorizontal: 16,
+    paddingTop: 2,
+    paddingBottom: 12,
+    gap: 8,
     alignItems: 'center',
-    paddingVertical: 11,
+  },
+  tabChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  tabLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    lineHeight: 18,
+  },
+  tabCount: {
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 16,
   },
   createRow: {
     flexDirection: 'row',
     gap: 8,
-    padding: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   renameRow: {
     flexDirection: 'row',
@@ -307,43 +434,114 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    height: 40,
+    height: 44,
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     fontSize: 14,
   },
   createBtn: {
-    height: 40,
+    height: 44,
     borderRadius: 10,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  createBtnText: {
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  saveBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  playlistList: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
   playlistCard: {
-    marginHorizontal: 14,
-    marginBottom: 8,
-    padding: 14,
-    borderRadius: 12,
+    padding: 12,
+    borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
   playlistRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
-  playlistName: { fontSize: 15, fontWeight: '700' },
-  plActions: { flexDirection: 'row', gap: 12 },
-  smallBtn: { paddingVertical: 6, paddingHorizontal: 6 },
-  subHeader: {
+  playlistMain: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  playlistIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playlistName: {
+    fontSize: 15,
+    fontWeight: '500',
+    lineHeight: 20,
+  },
+  playlistCount: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  plActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chevronBtn: {
+    width: 24,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  subTitle: { flex: 1, fontSize: 15, fontWeight: '700' },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 4,
+    paddingRight: 4,
+  },
+  backText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  subTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '500',
+  },
   playAllRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -351,7 +549,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  playAllBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
-  empty: { padding: 36, alignItems: 'center' },
-  listPad: { paddingBottom: 84 },
+  countLabel: {
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  playAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+  },
+  playAllText: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  empty: {
+    padding: 40,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  pressed: {
+    opacity: 0.76,
+    transform: [{ scale: 0.98 }],
+  },
 });

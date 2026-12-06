@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Clock, Search as SearchIcon, Trash2, X } from 'lucide-react-native';
 import {
   ActivityIndicator,
   FlatList,
@@ -9,15 +10,16 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlaylistPickerModal } from '../../src/components/PlaylistPickerModal';
 import { TrackRow } from '../../src/components/TrackRow';
 import { DISCOVERY_PLATFORMS, DiscoveryPlatform } from '../../src/core/discovery';
 import { PlayableTrack } from '../../src/core/player';
 import { useAppStore } from '../../src/store/useAppStore';
-import { getTheme } from '../../src/theme/theme';
+import { getListBottomInset, getTheme } from '../../src/theme/theme';
 
 export default function SearchScreen() {
+  const insets = useSafeAreaInsets();
   const themeMode = useAppStore((s) => s.themeMode);
   const searchHistory = useAppStore((s) => s.searchHistory);
   const addSearchHistory = useAppStore((s) => s.addSearchHistory);
@@ -35,6 +37,8 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pickerTrack, setPickerTrack] = useState<PlayableTrack | null>(null);
+
+  const bottomInset = getListBottomInset(insets.bottom, Boolean(currentTrackId));
 
   const runSearch = async (
     targetQuery: string,
@@ -67,80 +71,105 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: theme.bg }]}>
-      <View style={styles.searchBarRow}>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          onSubmitEditing={() => void runSearch(query, platform, 1)}
-          placeholder="Tìm tên bài hát, ca sĩ, album..."
-          placeholderTextColor={theme.textMuted}
-          returnKeyType="search"
+      <View style={styles.headerBlock}>
+        <Text style={[styles.title, { color: theme.text }]}>Tìm kiếm</Text>
+
+        <View
           style={[
-            styles.searchInput,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
-              color: theme.text,
-            },
+            styles.searchShell,
+            { backgroundColor: theme.surface, borderColor: theme.border },
           ]}
-        />
-        <Pressable
-          onPress={() => void runSearch(query, platform, 1)}
-          style={[styles.searchBtn, { backgroundColor: theme.accent }]}
         >
-          <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 13 }}>Tìm</Text>
-        </Pressable>
+          <SearchIcon size={17} color={theme.textMuted} strokeWidth={1.75} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            onSubmitEditing={() => void runSearch(query, platform, 1)}
+            placeholder="Bài hát, nghệ sĩ, album"
+            placeholderTextColor={theme.textMuted}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: theme.text }]}
+          />
+          {query.length > 0 ? (
+            <Pressable
+              onPress={() => {
+                setQuery('');
+                setResults([]);
+                setErrorMsg(null);
+              }}
+              accessibilityLabel="Xóa từ khóa"
+              style={styles.clearBtn}
+            >
+              <X size={15} color={theme.textMuted} strokeWidth={1.75} />
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={() => void runSearch(query, platform, 1)}
+            style={({ pressed }) => [
+              styles.searchBtn,
+              { backgroundColor: theme.primaryBtnBg },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.searchBtnText, { color: theme.primaryBtnText }]}>Tìm</Text>
+          </Pressable>
+        </View>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.platformRow}
-        style={styles.platformScroll}
-      >
-        {DISCOVERY_PLATFORMS.map((p) => {
-          const active = platform === p.id;
-          return (
-            <Pressable
-              key={p.id}
-              onPress={() => {
-                setPlatform(p.id);
-                if (query.trim()) {
-                  void runSearch(query, p.id, 1);
-                }
-              }}
-              style={[
-                styles.platformChip,
-                {
-                  backgroundColor: active ? theme.accent : theme.surface,
-                  borderColor: active ? theme.accent : theme.border,
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  color: active ? '#ffffff' : theme.textSecondary,
-                  fontSize: 12,
-                  fontWeight: '700',
+      <View style={styles.railWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.platformRow}
+          style={styles.platformScroll}
+        >
+          {DISCOVERY_PLATFORMS.map((p) => {
+            const active = platform === p.id;
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => {
+                  setPlatform(p.id);
+                  if (query.trim()) {
+                    void runSearch(query, p.id, 1);
+                  }
                 }}
+                style={({ pressed }) => [
+                  styles.platformChip,
+                  {
+                    backgroundColor: active ? theme.accentSoft : theme.surface,
+                    borderColor: active ? theme.accentBorder : theme.border,
+                  },
+                  pressed && styles.pressed,
+                ]}
               >
-                {p.name}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.platformText,
+                    { color: active ? theme.accent : theme.textSecondary },
+                  ]}
+                >
+                  {p.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
-      {results.length === 0 && !loading && searchHistory.length > 0 && (
+      {results.length === 0 && !loading && searchHistory.length > 0 ? (
         <View style={styles.historyBox}>
           <View style={styles.historyHeader}>
             <Text style={[styles.historyTitle, { color: theme.textSecondary }]}>
-              Lịch sử tìm kiếm
+              Tìm gần đây
             </Text>
-            <Pressable onPress={clearSearchHistory}>
-              <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '600' }}>
-                Xóa tất cả
-              </Text>
+            <Pressable
+              onPress={clearSearchHistory}
+              style={({ pressed }) => [styles.clearAllBtn, pressed && styles.pressed]}
+            >
+              <Trash2 size={13} color={theme.textMuted} strokeWidth={1.75} />
+              <Text style={[styles.clearAllText, { color: theme.textMuted }]}>Xóa</Text>
             </Pressable>
           </View>
           <View style={styles.historyChips}>
@@ -151,37 +180,67 @@ export default function SearchScreen() {
                   setQuery(item);
                   void runSearch(item, platform, 1);
                 }}
-                style={[
+                style={({ pressed }) => [
                   styles.historyChip,
                   { backgroundColor: theme.surface, borderColor: theme.border },
+                  pressed && styles.pressed,
                 ]}
               >
-                <Text style={{ color: theme.text, fontSize: 13 }}>{item}</Text>
+                <Clock size={13} color={theme.textMuted} strokeWidth={1.75} />
+                <Text numberOfLines={1} style={[styles.historyText, { color: theme.text }]}>
+                  {item}
+                </Text>
               </Pressable>
             ))}
           </View>
         </View>
-      )}
+      ) : null}
 
-      {errorMsg && (
+      {errorMsg ? (
         <View style={styles.errorBox}>
-          <Text style={{ color: theme.danger }}>{errorMsg}</Text>
+          <Text style={[styles.errorText, { color: theme.danger }]}>{errorMsg}</Text>
         </View>
-      )}
+      ) : null}
 
       <FlatList
         data={results}
         keyExtractor={(item, idx) => `${item.id}_${idx}`}
-        contentContainerStyle={styles.listPad}
+        contentContainerStyle={{ paddingBottom: bottomInset }}
+        ListEmptyComponent={
+          !loading && searchHistory.length === 0 && !errorMsg ? (
+            <View style={styles.emptyState}>
+              <View
+                style={[
+                  styles.emptyIconWrap,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                <SearchIcon size={22} color={theme.textMuted} strokeWidth={1.5} />
+              </View>
+              <Text style={[styles.emptyTitle, { color: theme.textSecondary }]}>
+                Tìm bài hát trên 5 nguồn nhạc
+              </Text>
+              <Text style={[styles.emptySub, { color: theme.textMuted }]}>
+                Chọn nguồn phía trên và nhập tên bài hát hoặc nghệ sĩ
+              </Text>
+            </View>
+          ) : undefined
+        }
         ListFooterComponent={
           loading ? (
-            <ActivityIndicator color={theme.accent} style={{ marginVertical: 16 }} />
+            <ActivityIndicator color={theme.accent} style={{ marginVertical: 20 }} />
           ) : hasMore ? (
             <Pressable
               onPress={() => void runSearch(query, platform, page + 1)}
-              style={[styles.loadMoreBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
+              style={({ pressed }) => [
+                styles.loadMoreBtn,
+                { borderColor: theme.border, backgroundColor: theme.surface },
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={{ color: theme.accent, fontWeight: '700' }}>Tải thêm kết quả</Text>
+              <Text style={[styles.loadMoreText, { color: theme.accent }]}>
+                Tải thêm kết quả
+              </Text>
             </Pressable>
           ) : undefined
         }
@@ -203,57 +262,168 @@ export default function SearchScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  searchBarRow: {
+  headerBlock: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 10,
+    gap: 12,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '500',
+    lineHeight: 34,
+    letterSpacing: -0.4,
+  },
+  searchShell: {
     flexDirection: 'row',
+    alignItems: 'center',
+    height: 46,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingLeft: 12,
+    paddingRight: 5,
     gap: 8,
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 6,
   },
   searchInput: {
     flex: 1,
-    height: 42,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    fontSize: 14,
+    fontSize: 15,
+    height: '100%',
   },
-  searchBtn: {
-    height: 42,
-    borderRadius: 12,
-    paddingHorizontal: 16,
+  clearBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  platformScroll: { flexGrow: 0 },
-  platformRow: { paddingHorizontal: 14, paddingVertical: 6, gap: 8 },
-  platformChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+  searchBtn: {
+    height: 36,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  historyBox: { padding: 14 },
+  searchBtnText: {
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  railWrap: {
+    flexShrink: 0,
+  },
+  platformScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  platformRow: {
+    paddingHorizontal: 16,
+    paddingTop: 2,
+    paddingBottom: 10,
+    gap: 8,
+    alignItems: 'center',
+  },
+  platformChip: {
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  platformText: {
+    fontSize: 13,
+    fontWeight: '500',
+    lineHeight: 18,
+  },
+  historyBox: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
   historyHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 10,
   },
-  historyTitle: { fontSize: 13, fontWeight: '600' },
-  historyChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  historyTitle: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  clearAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+  },
+  clearAllText: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  historyChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   historyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  errorBox: { paddingHorizontal: 16, paddingVertical: 8 },
-  listPad: { paddingBottom: 84 },
-  loadMoreBtn: {
-    margin: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
+  historyText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  errorBox: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  errorText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    paddingTop: 64,
+    gap: 8,
+  },
+  emptyIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  emptySub: {
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  loadMoreBtn: {
+    margin: 16,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadMoreText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  pressed: {
+    opacity: 0.76,
+    transform: [{ scale: 0.98 }],
   },
 });

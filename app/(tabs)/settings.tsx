@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react';
 import {
+  Download,
+  FileCode2,
+  HardDrive,
+  Moon,
+  Plus,
+  Share,
+  Star,
+  Sun,
+  Trash2,
+  Unplug,
+  Wifi,
+} from 'lucide-react-native';
+import {
   Alert,
   Pressable,
   ScrollView,
@@ -9,7 +22,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AudioQuality } from '../../src/core/custom-source';
 import {
   pickBackupFileBytes,
@@ -18,7 +31,7 @@ import {
   sharePortableBackupJson,
 } from '../../src/core/importer/iosFileImporter';
 import { ActiveSyncMode, useAppStore } from '../../src/store/useAppStore';
-import { getTheme } from '../../src/theme/theme';
+import { getListBottomInset, getTheme } from '../../src/theme/theme';
 
 const QUALITIES: readonly AudioQuality[] = [
   '128k',
@@ -33,8 +46,8 @@ const QUALITIES: readonly AudioQuality[] = [
 const SYNC_MODE_OPTIONS: ReadonlyArray<{ id: ActiveSyncMode; label: string }> = [
   { id: 'merge_local_remote', label: 'Gộp 2 chiều (ưu tiên iPhone)' },
   { id: 'merge_remote_local', label: 'Gộp 2 chiều (ưu tiên PC)' },
-  { id: 'overwrite_remote_local', label: 'Lấy toàn bộ từ PC → iPhone' },
-  { id: 'overwrite_local_remote', label: 'Đẩy từ iPhone → PC' },
+  { id: 'overwrite_remote_local', label: 'Lấy từ PC sang iPhone' },
+  { id: 'overwrite_local_remote', label: 'Đẩy từ iPhone sang PC' },
 ];
 
 function formatBytes(bytes: number): string {
@@ -44,8 +57,10 @@ function formatBytes(bytes: number): string {
 }
 
 export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
   const themeMode = useAppStore((s) => s.themeMode);
   const toggleThemeMode = useAppStore((s) => s.toggleThemeMode);
+  const currentTrackId = useAppStore((s) => s.playback.currentTrack?.id ?? null);
   const preferredQuality = useAppStore((s) => s.preferredQuality);
   const setPreferredQuality = useAppStore((s) => s.setPreferredQuality);
   const managedSources = useAppStore((s) => s.managedSources);
@@ -82,6 +97,7 @@ export default function SettingsScreen() {
   }, [syncServerUrl, syncUrlInput]);
 
   const theme = getTheme(themeMode);
+  const bottomInset = getListBottomInset(insets.bottom, Boolean(currentTrackId));
 
   const handleImportSourceFile = async () => {
     setBusy(true);
@@ -113,7 +129,7 @@ export default function SettingsScreen() {
       Alert.alert(
         summary.initStatus === 'ready' ? 'Đã thêm nguồn từ URL' : 'Khởi tạo nguồn thất bại',
         summary.initStatus === 'ready'
-          ? `${summary.metadata.name} sẵn sàng (đã lưu vào SQLite)`
+          ? `${summary.metadata.name} sẵn sàng và đã lưu cục bộ`
           : (summary.initError ?? 'Lỗi không xác định')
       );
     } catch (err) {
@@ -126,7 +142,7 @@ export default function SettingsScreen() {
   const handleConnectSync = async () => {
     const targetUrl = syncUrlInput.trim();
     if (!targetUrl) {
-      Alert.alert('Thiếu địa chỉ PC', 'Nhập IP LAN của LX Music PC (ví dụ 192.168.1.10:23332).');
+      Alert.alert('Thiếu địa chỉ PC', 'Nhập IP LAN kèm cổng của LX Music PC (ví dụ 192.168.12.100:23332).');
       return;
     }
     setBusy(true);
@@ -155,8 +171,8 @@ export default function SettingsScreen() {
       if (!picked) return;
       const report = await importFromBackupBytes(picked.bytes);
       Alert.alert(
-        'Chuyển dữ liệu PC → iPhone hoàn tất',
-        `Đã lưu vĩnh viễn vào SQLite: ${report.totalTracksImported} bài hát, ${report.totalPlaylistsImported} playlist, ${report.totalCustomSourcesImported} nguồn nhạc.\nĐã bỏ qua an toàn ${report.ignoredLyricsCount} mục lyrics (OUT_OF_SCOPE_V1).`
+        'Chuyển dữ liệu PC hoàn tất',
+        `Đã lưu vào SQLite: ${report.totalTracksImported} bài hát, ${report.totalPlaylistsImported} playlist, ${report.totalCustomSourcesImported} nguồn nhạc.\nĐã bỏ qua ${report.ignoredLyricsCount} mục lyrics (ngoài phạm vi v1).`
       );
     } catch (err) {
       Alert.alert('Import thất bại', err instanceof Error ? err.message : String(err));
@@ -189,45 +205,58 @@ export default function SettingsScreen() {
     }
   };
 
-  const syncBadgeColor =
+  const syncDotColor =
     syncStatus === 'connected'
       ? theme.accent
       : syncStatus === 'error'
         ? theme.danger
-        : theme.warning;
+        : syncStatus === 'syncing' || syncStatus === 'authenticating'
+          ? theme.warning
+          : theme.textMuted;
+
+  const syncLabel =
+    syncStatus === 'connected'
+      ? 'Đã kết nối'
+      : syncStatus === 'syncing' || syncStatus === 'authenticating'
+        ? 'Đang đồng bộ'
+        : syncStatus === 'error'
+          ? 'Lỗi kết nối'
+          : 'Ngoại tuyến';
 
   return (
     <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: theme.bg }]}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Text style={[styles.screenTitle, { color: theme.text }]}>Cài đặt & Đồng bộ</Text>
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomInset }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={[styles.screenTitle, { color: theme.text }]}>Cài đặt</Text>
 
-        {/* Wi-Fi LAN Sync with LX Music PC */}
+        {/* Wi-Fi LAN Sync */}
+        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+          Đồng bộ Wi-Fi
+        </Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <View style={styles.rowBetween}>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>
-              Đồng bộ Wi-Fi với LX Music PC
-            </Text>
-            <View style={[styles.statusBadge, { borderColor: syncBadgeColor }]}>
-              <Text style={{ color: syncBadgeColor, fontSize: 11, fontWeight: '700' }}>
-                {syncStatus === 'connected'
-                  ? 'ĐÃ KẾT NỐI'
-                  : syncStatus === 'syncing' || syncStatus === 'authenticating'
-                    ? 'ĐANG ĐỒNG BỘ'
-                    : syncStatus === 'error'
-                      ? 'LỖI'
-                      : 'NGOẠI TUYẾN'}
+            <View style={styles.cardHeaderLeft}>
+              <Wifi size={17} color={theme.accent} strokeWidth={1.75} />
+              <Text style={[styles.cardTitle, { color: theme.text }]}>LX Music PC</Text>
+            </View>
+            <View style={styles.statusInline}>
+              <View style={[styles.statusDot, { backgroundColor: syncDotColor }]} />
+              <Text style={[styles.statusText, { color: theme.textSecondary }]}>
+                {syncLabel}
               </Text>
             </View>
           </View>
 
-          <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 4, marginBottom: 10 }}>
-            Bật Sync Server (cổng 23332) trong LX Music PC, nhập IP LAN + mã 6 số lần đầu để đồng bộ 2 chiều tự động.
+          <Text style={[styles.helperText, { color: theme.textSecondary }]}>
+            Bật Sync Server (cổng 23332) trên PC, nhập địa chỉ kèm cổng và mã 6 số lần đầu ghép đôi.
           </Text>
 
           <TextInput
             value={syncUrlInput}
             onChangeText={setSyncUrlInput}
-            placeholder="http://192.168.1.x:23332"
+            placeholder="192.168.12.100:23332"
             placeholderTextColor={theme.textMuted}
             autoCapitalize="none"
             autoCorrect={false}
@@ -245,42 +274,43 @@ export default function SettingsScreen() {
           <TextInput
             value={syncAuthCode}
             onChangeText={setSyncAuthCode}
-            placeholder="Auth Code 6 số (để trống nếu đã ghép đôi)"
+            placeholder="Mã 6 số (để trống nếu đã ghép đôi)"
             placeholderTextColor={theme.textMuted}
             autoCapitalize="none"
             autoCorrect={false}
+            keyboardType="number-pad"
             style={[
               styles.input,
               {
                 backgroundColor: theme.surfaceElevated,
                 borderColor: theme.border,
                 color: theme.text,
-                marginBottom: 10,
+                marginBottom: 12,
               },
             ]}
           />
 
-          <View style={[styles.chipWrap, { marginBottom: 12 }]}>
+          <View style={styles.chipWrap}>
             {SYNC_MODE_OPTIONS.map((opt) => {
               const active = syncMode === opt.id;
               return (
                 <Pressable
                   key={opt.id}
                   onPress={() => setSyncMode(opt.id)}
-                  style={[
-                    styles.chip,
+                  style={({ pressed }) => [
+                    styles.optionChip,
                     {
-                      backgroundColor: active ? theme.accent : theme.surfaceElevated,
-                      borderColor: active ? theme.accent : theme.border,
+                      backgroundColor: active ? theme.accentSoft : theme.surfaceElevated,
+                      borderColor: active ? theme.accentBorder : theme.border,
                     },
+                    pressed && styles.pressed,
                   ]}
                 >
                   <Text
-                    style={{
-                      color: active ? '#ffffff' : theme.text,
-                      fontSize: 11,
-                      fontWeight: '700',
-                    }}
+                    style={[
+                      styles.optionChipText,
+                      { color: active ? theme.accent : theme.textSecondary },
+                    ]}
                   >
                     {opt.label}
                   </Text>
@@ -289,13 +319,18 @@ export default function SettingsScreen() {
             })}
           </View>
 
-          <View style={styles.btnPair}>
+          <View style={styles.actionStack}>
             {syncStatus === 'connected' ? (
               <Pressable
                 onPress={disconnectSyncServer}
-                style={[styles.secondaryBtn, styles.flex, { borderColor: theme.danger }]}
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  { borderColor: theme.danger, backgroundColor: theme.dangerSoft },
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={{ color: theme.danger, fontWeight: '700', fontSize: 13 }}>
+                <Unplug size={15} color={theme.danger} strokeWidth={1.75} />
+                <Text style={[styles.secondaryBtnText, { color: theme.danger }]}>
                   Ngắt kết nối ({syncServerName ?? 'PC'})
                 </Text>
               </Pressable>
@@ -303,42 +338,64 @@ export default function SettingsScreen() {
               <Pressable
                 disabled={busy}
                 onPress={() => void handleConnectSync()}
-                style={[styles.primaryBtn, styles.flex, { backgroundColor: theme.accent }]}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  { backgroundColor: theme.accent },
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={styles.primaryBtnText}>Kết nối & Đồng bộ ngay</Text>
+                <Text style={[styles.primaryBtnText, { color: theme.accentText }]}>
+                  Kết nối và đồng bộ
+                </Text>
               </Pressable>
             )}
           </View>
 
-          <Text style={{ color: theme.textSecondary, fontSize: 11, marginTop: 8 }}>
-            Trạng thái: {syncMessage}
+          <Text style={[styles.metaNote, { color: theme.textMuted }]}>
+            {syncMessage}
           </Text>
         </View>
 
-        {/* PC -> iPhone Migration */}
+        {/* PC Backup Import / Export */}
+        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+          Sao lưu và chuyển dữ liệu
+        </Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.cardTitle, { color: theme.text }]}>
-            Import / Export File `.lxmc` (PC ↔ iPhone)
+            Tệp .lxmc và JSON
           </Text>
-          <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2, marginBottom: 12 }}>
-            Lưu vĩnh viễn vào SQLite trên iPhone (không mất khi thoát app hoặc cài đè ESign cùng Bundle ID).
+          <Text style={[styles.helperText, { color: theme.textSecondary }]}>
+            Dữ liệu lưu bền vững vào SQLite trên máy, giữ nguyên khi cập nhật cùng Bundle ID.
           </Text>
+
+          <Pressable
+            disabled={busy}
+            onPress={() => void handleImportPcBackup()}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              { backgroundColor: theme.primaryBtnBg, marginBottom: 8 },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Download size={16} color={theme.primaryBtnText} strokeWidth={1.75} />
+            <Text style={[styles.primaryBtnText, { color: theme.primaryBtnText }]}>
+              Nhập tệp .lxmc hoặc JSON
+            </Text>
+          </Pressable>
 
           <View style={styles.btnPair}>
             <Pressable
               disabled={busy}
-              onPress={() => void handleImportPcBackup()}
-              style={[styles.primaryBtn, styles.flex, { backgroundColor: theme.accent }]}
-            >
-              <Text style={styles.primaryBtnText}>Import .lxmc / JSON</Text>
-            </Pressable>
-
-            <Pressable
-              disabled={busy}
               onPress={() => void handleExportLxmcForPc()}
-              style={[styles.secondaryBtn, { borderColor: theme.accent }]}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                styles.flex,
+                { borderColor: theme.borderStrong, backgroundColor: theme.surfaceElevated },
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={{ color: theme.accent, fontWeight: '700', fontSize: 12 }}>
+              <Share size={15} color={theme.text} strokeWidth={1.75} />
+              <Text style={[styles.secondaryBtnText, { color: theme.text }]}>
                 Xuất .lxmc (PC)
               </Text>
             </Pressable>
@@ -346,52 +403,75 @@ export default function SettingsScreen() {
             <Pressable
               disabled={busy}
               onPress={() => void handleExportBackup()}
-              style={[styles.secondaryBtn, { borderColor: theme.border }]}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                styles.flex,
+                { borderColor: theme.borderStrong, backgroundColor: theme.surfaceElevated },
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 12 }}>JSON</Text>
+              <Share size={15} color={theme.textSecondary} strokeWidth={1.75} />
+              <Text style={[styles.secondaryBtnText, { color: theme.textSecondary }]}>
+                Xuất JSON
+              </Text>
             </Pressable>
           </View>
 
-          {lastMigrationReport && (
+          {lastMigrationReport ? (
             <View style={[styles.reportBox, { backgroundColor: theme.surfaceElevated }]}>
-              <Text style={{ color: theme.text, fontSize: 12, fontWeight: '600' }}>
-                Lần import gần nhất: {lastMigrationReport.totalTracksImported} bài ·{' '}
+              <Text style={[styles.reportTitle, { color: theme.text }]}>
+                Lần nhập gần nhất: {lastMigrationReport.totalTracksImported} bài ·{' '}
                 {lastMigrationReport.totalPlaylistsImported} playlist ·{' '}
-                {lastMigrationReport.totalCustomSourcesImported} nguồn nhạc
+                {lastMigrationReport.totalCustomSourcesImported} nguồn
               </Text>
-              <Text style={{ color: theme.textSecondary, fontSize: 11, marginTop: 3 }}>
-                Lyrics đã lọc bỏ an toàn: {lastMigrationReport.ignoredLyricsCount} mục
+              <Text style={[styles.reportSub, { color: theme.textSecondary }]}>
+                Đã bỏ qua {lastMigrationReport.ignoredLyricsCount} mục lyrics
               </Text>
             </View>
-          )}
+          ) : null}
         </View>
 
         {/* Custom Sources */}
+        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+          Nguồn nhạc tùy chỉnh ({managedSources.length})
+        </Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.text }]}>
-            Nguồn nhạc Custom (.js) ({managedSources.length})
-          </Text>
-          <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2, marginBottom: 12 }}>
-            Tự động lưu & khôi phục mỗi khi mở lại app (tương thích script LX Music PC).
+          <View style={styles.cardHeaderLeft}>
+            <FileCode2 size={17} color={theme.accent} strokeWidth={1.75} />
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              Script nguồn nhạc (.js)
+            </Text>
+          </View>
+          <Text style={[styles.helperText, { color: theme.textSecondary }]}>
+            Tự động khôi phục mỗi lần mở ứng dụng, tương thích script LX Music PC.
           </Text>
 
           <Pressable
             disabled={busy}
             onPress={() => void handleImportSourceFile()}
-            style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              { backgroundColor: theme.accent },
+              pressed && styles.pressed,
+            ]}
           >
-            <Text style={styles.primaryBtnText}>+ Thêm file nguồn nhạc (.js)</Text>
+            <Plus size={16} color={theme.accentText} strokeWidth={2} />
+            <Text style={[styles.primaryBtnText, { color: theme.accentText }]}>
+              Thêm tệp nguồn nhạc (.js)
+            </Text>
           </Pressable>
 
           <View style={styles.urlRow}>
             <TextInput
               value={sourceUrlInput}
               onChangeText={setSourceUrlInput}
-              placeholder="Hoặc dán URL file .js..."
+              placeholder="Hoặc dán URL tệp .js"
               placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
+              autoCorrect={false}
               style={[
                 styles.input,
+                styles.flex,
                 {
                   backgroundColor: theme.surfaceElevated,
                   borderColor: theme.border,
@@ -402,20 +482,40 @@ export default function SettingsScreen() {
             <Pressable
               disabled={busy}
               onPress={() => void handleAddSourceUrl()}
-              style={[styles.secondaryBtn, { borderColor: theme.accent }]}
+              style={({ pressed }) => [
+                styles.urlBtn,
+                { borderColor: theme.borderStrong, backgroundColor: theme.surfaceElevated },
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={{ color: theme.accent, fontWeight: '700', fontSize: 12 }}>Tải</Text>
+              <Text style={[styles.secondaryBtnText, { color: theme.text }]}>Tải</Text>
             </Pressable>
           </View>
 
           {managedSources.map((src) => (
             <View key={src.id} style={[styles.sourceItem, { borderTopColor: theme.border }]}>
               <View style={styles.flex}>
-                <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>
-                  {src.metadata.name} {src.isDefault ? '★' : ''}
-                </Text>
-                <Text style={{ color: theme.textSecondary, fontSize: 11, marginTop: 2 }}>
-                  {src.metadata.version} · Trạng thái:{' '}
+                <View style={styles.sourceNameRow}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.sourceName, { color: theme.text }]}
+                  >
+                    {src.metadata.name}
+                  </Text>
+                  {src.isDefault ? (
+                    <Star
+                      size={13}
+                      color={theme.accent}
+                      fill={theme.accent}
+                      strokeWidth={1.75}
+                    />
+                  ) : null}
+                </View>
+                <Text
+                  numberOfLines={2}
+                  style={[styles.sourceMeta, { color: theme.textSecondary }]}
+                >
+                  {src.metadata.version} ·{' '}
                   {src.initStatus === 'ready'
                     ? `Sẵn sàng (${src.supportedPlatforms.join(', ')})`
                     : src.initStatus === 'failed'
@@ -427,27 +527,36 @@ export default function SettingsScreen() {
                 <Switch
                   value={src.enabled}
                   onValueChange={(val) => void toggleCustomSource(src.id, val)}
-                  trackColor={{ false: theme.border, true: theme.accent }}
+                  trackColor={{ false: theme.surfaceElevated, true: theme.accent }}
                 />
-                {!src.isDefault && src.initStatus === 'ready' && (
-                  <Pressable onPress={() => setDefaultCustomSource(src.id)}>
-                    <Text style={{ color: theme.accent, fontSize: 12, fontWeight: '700' }}>
-                      Mặc định
-                    </Text>
+                {!src.isDefault && src.initStatus === 'ready' ? (
+                  <Pressable
+                    onPress={() => setDefaultCustomSource(src.id)}
+                    style={({ pressed }) => [styles.iconAction, pressed && styles.pressed]}
+                    accessibilityLabel="Đặt làm mặc định"
+                  >
+                    <Star size={16} color={theme.textSecondary} strokeWidth={1.75} />
                   </Pressable>
-                )}
-                <Pressable onPress={() => removeCustomSource(src.id)}>
-                  <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '600' }}>Xóa</Text>
+                ) : null}
+                <Pressable
+                  onPress={() => removeCustomSource(src.id)}
+                  style={({ pressed }) => [styles.iconAction, pressed && styles.pressed]}
+                  accessibilityLabel="Xóa nguồn nhạc"
+                >
+                  <Trash2 size={16} color={theme.danger} strokeWidth={1.75} />
                 </Pressable>
               </View>
             </View>
           ))}
         </View>
 
-        {/* Quality */}
+        {/* Playback Quality & Theme */}
+        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+          Phát nhạc và giao diện
+        </Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.text, marginBottom: 10 }]}>
-            Chất lượng nhạc mặc định
+          <Text style={[styles.cardTitle, { color: theme.text, marginBottom: 12 }]}>
+            Chất lượng âm thanh ưu tiên
           </Text>
           <View style={styles.chipWrap}>
             {QUALITIES.map((q) => {
@@ -456,20 +565,20 @@ export default function SettingsScreen() {
                 <Pressable
                   key={q}
                   onPress={() => setPreferredQuality(q)}
-                  style={[
-                    styles.chip,
+                  style={({ pressed }) => [
+                    styles.qualityChip,
                     {
-                      backgroundColor: active ? theme.accent : theme.surfaceElevated,
-                      borderColor: active ? theme.accent : theme.border,
+                      backgroundColor: active ? theme.primaryBtnBg : theme.surfaceElevated,
+                      borderColor: active ? theme.primaryBtnBg : theme.border,
                     },
+                    pressed && styles.pressed,
                   ]}
                 >
                   <Text
-                    style={{
-                      color: active ? '#ffffff' : theme.text,
-                      fontSize: 12,
-                      fontWeight: '700',
-                    }}
+                    style={[
+                      styles.qualityText,
+                      { color: active ? theme.primaryBtnText : theme.textSecondary },
+                    ]}
                   >
                     {q.toUpperCase()}
                   </Text>
@@ -477,33 +586,47 @@ export default function SettingsScreen() {
               );
             })}
           </View>
-        </View>
 
-        {/* Theme */}
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
           <View style={styles.rowBetween}>
-            <View>
-              <Text style={[styles.cardTitle, { color: theme.text }]}>Giao diện Tối (Dark)</Text>
-              <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
-                Chuyển nhanh giữa theme sáng và tối
-              </Text>
+            <View style={styles.settingRowLeft}>
+              {themeMode === 'dark' ? (
+                <Moon size={18} color={theme.textSecondary} strokeWidth={1.75} />
+              ) : (
+                <Sun size={18} color={theme.textSecondary} strokeWidth={1.75} />
+              )}
+              <View style={styles.flex}>
+                <Text style={[styles.cardTitle, { color: theme.text }]}>Chế độ tối</Text>
+                <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
+                  Chuyển đổi giữa nền Graphite tối và nền sáng ấm
+                </Text>
+              </View>
             </View>
             <Switch
               value={themeMode === 'dark'}
               onValueChange={toggleThemeMode}
-              trackColor={{ false: theme.border, true: theme.accent }}
+              trackColor={{ false: theme.surfaceElevated, true: theme.accent }}
             />
           </View>
         </View>
 
         {/* Offline Cache */}
+        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+          Bộ nhớ ngoại tuyến
+        </Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <View style={styles.rowBetween}>
-            <View>
-              <Text style={[styles.cardTitle, { color: theme.text }]}>Cache & Tải Offline</Text>
-              <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }}>
-                {cacheStats.entryCount} bài đã lưu · {formatBytes(cacheStats.totalBytes)}
-              </Text>
+            <View style={styles.settingRowLeft}>
+              <HardDrive size={18} color={theme.textSecondary} strokeWidth={1.75} />
+              <View style={styles.flex}>
+                <Text style={[styles.cardTitle, { color: theme.text }]}>
+                  Nhạc đã tải offline
+                </Text>
+                <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
+                  {cacheStats.entryCount} bài · {formatBytes(cacheStats.totalBytes)}
+                </Text>
+              </View>
             </View>
             <Pressable
               onPress={() =>
@@ -516,9 +639,13 @@ export default function SettingsScreen() {
                   },
                 ])
               }
-              style={[styles.secondaryBtn, { borderColor: theme.danger }]}
+              style={({ pressed }) => [
+                styles.cacheClearBtn,
+                { borderColor: theme.danger, backgroundColor: theme.dangerSoft },
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={{ color: theme.danger, fontWeight: '700', fontSize: 12 }}>Dọn cache</Text>
+              <Text style={[styles.cacheClearText, { color: theme.danger }]}>Dọn cache</Text>
             </Pressable>
           </View>
         </View>
@@ -530,57 +657,164 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   flex: { flex: 1 },
-  scrollContent: { padding: 14, paddingBottom: 96, gap: 12 },
-  screenTitle: { fontSize: 20, fontWeight: '700', marginBottom: 4 },
-  card: {
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 14,
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
   },
-  cardTitle: { fontSize: 15, fontWeight: '700' },
+  screenTitle: {
+    fontSize: 28,
+    fontWeight: '500',
+    lineHeight: 34,
+    letterSpacing: -0.4,
+    marginBottom: 8,
+  },
+  sectionLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 16,
+    marginBottom: 8,
+    marginLeft: 2,
+  },
+  card: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 16,
+  },
+  cardHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '500',
+    lineHeight: 20,
+  },
+  helperText: {
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 6,
+    marginBottom: 12,
+  },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
   },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    borderWidth: 1,
+  settingRowLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 9,
+  rowSub: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  statusInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  statusText: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  optionChip: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
   },
-  primaryBtn: {
-    height: 42,
-    borderRadius: 10,
+  optionChipText: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+  },
+  qualityChip: {
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
   },
-  primaryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
+  qualityText: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  actionStack: {
+    marginTop: 14,
+  },
+  primaryBtn: {
+    height: 44,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  primaryBtnText: {
+    fontWeight: '600',
+    fontSize: 14,
+  },
   secondaryBtn: {
     height: 42,
     borderRadius: 10,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
+    gap: 6,
   },
-  urlRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  secondaryBtnText: {
+    fontWeight: '500',
+    fontSize: 13,
+  },
+  urlBtn: {
+    height: 44,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  urlRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    alignItems: 'center',
+  },
   input: {
-    flex: 1,
-    height: 42,
+    height: 44,
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
-    fontSize: 13,
+    fontSize: 14,
+  },
+  metaNote: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 10,
   },
   sourceItem: {
     flexDirection: 'row',
@@ -588,9 +822,73 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     marginTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  sourceNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sourceName: {
+    flexShrink: 1,
+    fontWeight: '500',
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  sourceMeta: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  sourceActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  iconAction: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnPair: {
+    flexDirection: 'row',
     gap: 8,
   },
-  sourceActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  btnPair: { flexDirection: 'row', gap: 8 },
-  reportBox: { marginTop: 10, padding: 10, borderRadius: 10 },
+  reportBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 10,
+  },
+  reportTitle: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 17,
+    fontVariant: ['tabular-nums'],
+  },
+  reportSub: {
+    fontSize: 12,
+    marginTop: 3,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 16,
+  },
+  cacheClearBtn: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cacheClearText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  pressed: {
+    opacity: 0.76,
+    transform: [{ scale: 0.98 }],
+  },
 });

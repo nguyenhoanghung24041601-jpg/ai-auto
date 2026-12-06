@@ -4,18 +4,23 @@
     "slug": "lx-music-ios",
     "version": "0.1.0",
     "scheme": "lxmusic",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0E0E10",
     "newArchEnabled": true,
     "platforms": ["ios"],
     "ios": {
       "bundleIdentifier": "com.lxmusic.ios",
       "supportsTablet": true,
+      "backgroundColor": "#0E0E10",
       "infoPlist": {
         "UIBackgroundModes": ["audio"],
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         },
         "UIFileSharingEnabled": true,
-        "LSSupportsOpeningDocumentsInPlace": true
+        "LSSupportsOpeningDocumentsInPlace": true,
+        "UIStatusBarStyle": "UIStatusBarStyleLightContent",
+        "UIViewControllerBasedStatusBarAppearance": true
       }
     },
     "plugins": [
