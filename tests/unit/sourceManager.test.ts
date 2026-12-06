@@ -214,4 +214,70 @@ send(EVENT_NAMES.inited, {
 
     manager.disposeAll();
   });
+
+  it('never overwrites hydrated custom_source_1 when adding more sources and auto-demotes failing primary source', async () => {
+    let primaryAttempts = 0;
+    const failingPrimary = `/*!
+ * @name Primary Token Down
+ * @version 1.0.0
+ */
+const { EVENT_NAMES, on, send, request } = globalThis.lx;
+on(EVENT_NAMES.request, async () => {
+  return new Promise((_, reject) => {
+    request('https://primary.down/token', (err) => {
+      reject(err || new Error('酷我取链失败: 获取服务器令牌失败，请检查网络后重试'));
+    });
+  });
+});
+send(EVENT_NAMES.inited, {
+  status: true,
+  sources: { kw: { type: 'music', actions: ['musicUrl'], qualitys: ['128k', '320k'] } }
+});`;
+
+    const healthyBackup = MAKE_SOURCE_SCRIPT({
+      name: 'Backup Fast Source',
+      platform: 'kw',
+      qualities: ['128k', '320k'],
+      baseUrl: 'https://fast-backup.audio.test',
+    });
+
+    const manager = createCustomSourceManager({
+      defaultQuality: 'auto',
+      transport: async () => {
+        primaryAttempts += 1;
+        return { statusCode: 503, headers: {}, bodyText: '' };
+      },
+    });
+
+    // Simulate app restart hydration restoring explicit custom_source_1
+    await manager.addFromScript(failingPrimary, {
+      id: 'custom_source_1',
+      setAsDefault: true,
+    });
+    // Now user imports a 2nd source with NO explicit id -> must allocate custom_source_2, NOT overwrite custom_source_1!
+    const added2 = await manager.addFromScript(healthyBackup);
+    const added3 = await manager.addFromScript(healthyBackup);
+
+    expect(added2.id).toBe('custom_source_2');
+    expect(added3.id).toBe('custom_source_3');
+    expect(manager.listSources()).toHaveLength(3);
+
+    // Song 1 tries primary (fails once -> enters cooldown) then falls back to custom_source_2
+    const song1 = await manager.resolveMusicUrl({
+      platform: 'kw',
+      musicInfo: { songmid: 's1' },
+    });
+    expect(song1.sourceId).toBe('custom_source_2');
+    expect(primaryAttempts).toBe(1);
+
+    // Song 2 immediately uses healthy custom_source_2 without wasting time hitting cooling-down primary!
+    const song2 = await manager.resolveMusicUrl({
+      platform: 'kw',
+      musicInfo: { songmid: 's2' },
+    });
+    expect(song2.sourceId).toBe('custom_source_2');
+    expect(primaryAttempts).toBe(1);
+
+    manager.disposeAll();
+  });
 });

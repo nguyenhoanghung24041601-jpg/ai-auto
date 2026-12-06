@@ -104,7 +104,7 @@ export default function SettingsScreen() {
       const picked = await pickCustomSourceScriptText();
       if (!picked) return;
       const summary = await addCustomSourceFromScript(picked.content, {
-        setAsDefault: true,
+        setAsDefault: managedSources.length === 0,
       });
       if (summary.initStatus === 'ready') {
         Alert.alert('Đã nạp nguồn nhạc', `${summary.metadata.name} (${summary.metadata.version})`);
@@ -123,7 +123,9 @@ export default function SettingsScreen() {
     if (!trimmed) return;
     setBusy(true);
     try {
-      const summary = await addCustomSourceFromUrl(trimmed, { setAsDefault: true });
+      const summary = await addCustomSourceFromUrl(trimmed, {
+        setAsDefault: managedSources.length === 0,
+      });
       setSourceUrlInput('');
       Alert.alert(
         summary.initStatus === 'ready' ? 'Đã thêm nguồn từ URL' : 'Khởi tạo nguồn thất bại',
@@ -442,7 +444,7 @@ export default function SettingsScreen() {
             </Text>
           </View>
           <Text style={[styles.helperText, { color: theme.textSecondary }]}>
-            Tự động khôi phục mỗi lần mở ứng dụng, tương thích script LX Music PC.
+            Hỗ trợ thêm nhiều tệp .js cùng lúc. Khi nguồn chính (★) lỗi hoặc quá tải, app tự động chuyển sang các nguồn đang bật còn lại.
           </Text>
 
           <Pressable

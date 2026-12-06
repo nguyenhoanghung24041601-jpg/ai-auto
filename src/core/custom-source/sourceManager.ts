@@ -177,6 +177,7 @@ const defaultManagerTransport: HttpTransport = async (req) => {
 
 const DEFAULT_URL_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_URL_CACHE_ENTRIES = 200;
+const SOURCE_FAILURE_COOLDOWN_MS = 2 * 60 * 1000;
 
 interface CachedResolvedUrl {
   readonly resolved: ResolvedMusicUrl;
@@ -197,6 +198,7 @@ export class CustomSourceManager {
   private readonly records = new Map<string, InternalSourceRecord>();
   private readonly urlCache = new Map<string, CachedResolvedUrl>();
   private readonly inFlightResolves = new Map<string, Promise<ResolvedMusicUrl>>();
+  private readonly sourceCooldownUntil = new Map<string, number>();
   private defaultSourceId: string | null = null;
   private preferredQuality: AudioQuality;
   private readonly initTimeoutMs: number;
@@ -232,7 +234,11 @@ export class CustomSourceManager {
     rawScript: string,
     options: AddSourceOptions = {}
   ): Promise<ManagedSourceSummary> {
-    const id = options.id?.trim() || `custom_source_${++this.idCounter}`;
+    const explicitId = options.id?.trim();
+    const id = explicitId || this.allocateUniqueSourceId();
+    if (explicitId) {
+      this.syncIdCounterFromExistingId(explicitId);
+    }
     const enabled = options.enabled ?? true;
 
     let metadata: CustomSourceMetadata;
@@ -342,6 +348,7 @@ export class CustomSourceManager {
     }
 
     record.enabled = enabled;
+    this.sourceCooldownUntil.delete(id);
     this.clearUrlCache();
     if (!enabled) {
       this.disposeRecordHandle(record);
@@ -369,6 +376,7 @@ export class CustomSourceManager {
       );
     }
     this.defaultSourceId = id;
+    this.sourceCooldownUntil.delete(id);
     this.clearUrlCache();
     return this.toSummary(record);
   }
@@ -378,6 +386,7 @@ export class CustomSourceManager {
     if (!record) return false;
     this.disposeRecordHandle(record);
     this.records.delete(id);
+    this.sourceCooldownUntil.delete(id);
     this.clearUrlCache();
     if (this.defaultSourceId === id) {
       this.defaultSourceId = this.findNextReadySourceId(id);
@@ -506,6 +515,7 @@ export class CustomSourceManager {
             musicInfo,
             quality,
           });
+          this.sourceCooldownUntil.delete(record.id);
           return {
             url,
             quality,
@@ -515,8 +525,13 @@ export class CustomSourceManager {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           errors.push(`${record.id}[${quality}]: ${msg}`);
-          // Do not hammer the same unreachable/token-failed source across 3-8 qualities
+          // Do not hammer the same unreachable/token-failed source across 3-8 qualities;
+          // temporarily demote it so subsequent tracks immediately try healthy backup sources.
           if (isSourceTransportFailure(msg)) {
+            this.sourceCooldownUntil.set(
+              record.id,
+              Date.now() + SOURCE_FAILURE_COOLDOWN_MS
+            );
             break;
           }
         }
@@ -557,6 +572,7 @@ export class CustomSourceManager {
     this.records.clear();
     this.urlCache.clear();
     this.inFlightResolves.clear();
+    this.sourceCooldownUntil.clear();
     this.defaultSourceId = null;
   }
 
@@ -598,7 +614,27 @@ export class CustomSourceManager {
     return null;
   }
 
+  private allocateUniqueSourceId(): string {
+    let candidate: string;
+    do {
+      this.idCounter += 1;
+      candidate = `custom_source_${this.idCounter}`;
+    } while (this.records.has(candidate));
+    return candidate;
+  }
+
+  private syncIdCounterFromExistingId(id: string): void {
+    const match = /^custom_source_(\d+)$/.exec(id);
+    if (match) {
+      const num = Number(match[1]);
+      if (Number.isFinite(num) && num > this.idCounter) {
+        this.idCounter = num;
+      }
+    }
+  }
+
   private getOrderedCandidateRecords(platform: string): InternalSourceRecord[] {
+    const now = Date.now();
     const all = Array.from(this.records.values()).filter(
       (r) =>
         r.enabled &&
@@ -607,7 +643,20 @@ export class CustomSourceManager {
         Boolean(r.handle.sources[platform])
     );
 
+    const isCoolingDown = (id: string): boolean => {
+      const until = this.sourceCooldownUntil.get(id);
+      if (until === undefined) return false;
+      if (until <= now) {
+        this.sourceCooldownUntil.delete(id);
+        return false;
+      }
+      return true;
+    };
+
     all.sort((a, b) => {
+      const aCooling = isCoolingDown(a.id);
+      const bCooling = isCoolingDown(b.id);
+      if (aCooling !== bCooling) return aCooling ? 1 : -1;
       if (a.id === this.defaultSourceId) return -1;
       if (b.id === this.defaultSourceId) return 1;
       return 0;
