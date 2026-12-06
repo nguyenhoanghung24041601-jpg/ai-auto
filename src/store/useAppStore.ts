@@ -344,7 +344,7 @@ export interface AppStoreState {
 export function createAppStore(initialDeps: StoreDependencies = {}) {
   let queue: QueueEngine = createQueueEngine([], { mode: 'listLoop', autoSkipOnError: true });
   const sourceManager: CustomSourceManager = createCustomSourceManager({
-    defaultQuality: 'flac24bit',
+    defaultQuality: '320k',
   });
   let cacheManager: AudioCacheManager = new AudioCacheManager({
     fs: initialDeps.cacheFs ?? new MemoryCacheFsFallback(),
@@ -1174,16 +1174,19 @@ export function createAppStore(initialDeps: StoreDependencies = {}) {
 
       insertNextInQueue(track) {
         queue.insertNext(track);
+        controller.invalidateUpcomingPreload();
         set({ playback: controller.getSnapshot() });
       },
 
       removeFromQueue(trackId) {
         queue.removeTrack(trackId);
+        controller.invalidateUpcomingPreload();
         set({ playback: controller.getSnapshot() });
       },
 
       moveInQueue(fromIndex, toIndex) {
         queue.moveTrack(fromIndex, toIndex);
+        controller.invalidateUpcomingPreload();
         set({ playback: controller.getSnapshot() });
       },
 

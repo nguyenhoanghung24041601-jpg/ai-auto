@@ -4,5 +4,6 @@ export type {
   AudioInterruptionEvent,
   AudioLoadOptions,
   AudioPlaybackSnapshot,
+  NativeTrackChangeEvent,
   NowPlayingMetadata,
 } from './types';

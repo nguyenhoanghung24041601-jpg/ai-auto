@@ -41,6 +41,7 @@ export interface ResolvedMusicUrl {
 export interface CustomSourceManagerOptions {
   readonly defaultQuality?: AudioQuality;
   readonly initTimeoutMs?: number;
+  readonly urlCacheTtlMs?: number;
   readonly transport?: HttpTransport;
   readonly onUpdateAlert?: (sourceId: string, payload: LxUpdateAlertPayload) => void;
 }
@@ -127,11 +128,32 @@ const defaultManagerTransport: HttpTransport = async (req) => {
   };
 };
 
+const DEFAULT_URL_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_URL_CACHE_ENTRIES = 200;
+
+interface CachedResolvedUrl {
+  readonly resolved: ResolvedMusicUrl;
+  readonly expiresAt: number;
+}
+
+function buildTrackCachePrefix(
+  platform: string,
+  musicInfo: LxMusicInfoPayload
+): string {
+  const trackKey = String(
+    musicInfo.songmid ?? musicInfo.hash ?? musicInfo.id ?? musicInfo.name ?? ''
+  ).trim();
+  return `${platform}::${trackKey}`;
+}
+
 export class CustomSourceManager {
   private readonly records = new Map<string, InternalSourceRecord>();
+  private readonly urlCache = new Map<string, CachedResolvedUrl>();
+  private readonly inFlightResolves = new Map<string, Promise<ResolvedMusicUrl>>();
   private defaultSourceId: string | null = null;
   private preferredQuality: AudioQuality;
   private readonly initTimeoutMs: number;
+  private readonly urlCacheTtlMs: number;
   private readonly transport: HttpTransport;
   private readonly onUpdateAlert?: (
     sourceId: string,
@@ -142,6 +164,7 @@ export class CustomSourceManager {
   constructor(options: CustomSourceManagerOptions = {}) {
     this.preferredQuality = options.defaultQuality ?? '320k';
     this.initTimeoutMs = options.initTimeoutMs ?? 10000;
+    this.urlCacheTtlMs = options.urlCacheTtlMs ?? DEFAULT_URL_CACHE_TTL_MS;
     this.transport = options.transport ?? defaultManagerTransport;
     this.onUpdateAlert = options.onUpdateAlert;
   }
@@ -210,6 +233,8 @@ export class CustomSourceManager {
       await this.initializeRecord(record);
     }
 
+    this.clearUrlCache();
+
     if (options.setAsDefault || this.defaultSourceId === null) {
       if (record.enabled && record.initStatus === 'ready') {
         this.defaultSourceId = record.id;
@@ -270,6 +295,7 @@ export class CustomSourceManager {
     }
 
     record.enabled = enabled;
+    this.clearUrlCache();
     if (!enabled) {
       this.disposeRecordHandle(record);
       record.initStatus = 'idle';
@@ -296,6 +322,7 @@ export class CustomSourceManager {
       );
     }
     this.defaultSourceId = id;
+    this.clearUrlCache();
     return this.toSummary(record);
   }
 
@@ -304,6 +331,7 @@ export class CustomSourceManager {
     if (!record) return false;
     this.disposeRecordHandle(record);
     this.records.delete(id);
+    this.clearUrlCache();
     if (this.defaultSourceId === id) {
       this.defaultSourceId = this.findNextReadySourceId(id);
     }
@@ -333,18 +361,85 @@ export class CustomSourceManager {
     return record ? this.toSummary(record) : null;
   }
 
+  clearUrlCache(): void {
+    this.urlCache.clear();
+  }
+
+  invalidateCachedUrl(platform: string, musicInfo: LxMusicInfoPayload): void {
+    const prefix = `${buildTrackCachePrefix(platform, musicInfo)}::`;
+    for (const key of this.urlCache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.urlCache.delete(key);
+      }
+    }
+  }
+
   async resolveMusicUrl(params: {
     platform: string;
     musicInfo: LxMusicInfoPayload;
     preferredQuality?: AudioQuality;
+    bypassCache?: boolean;
   }): Promise<ResolvedMusicUrl> {
     const preferred = params.preferredQuality ?? this.preferredQuality;
-    const candidates = this.getOrderedCandidateRecords(params.platform);
+    const trackPrefix = buildTrackCachePrefix(params.platform, params.musicInfo);
+    const cacheKey = `${trackPrefix}::${preferred}`;
+
+    if (!params.bypassCache && this.urlCacheTtlMs > 0) {
+      const cached = this.urlCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.resolved;
+      }
+      if (cached) {
+        this.urlCache.delete(cacheKey);
+      }
+
+      const existing = this.inFlightResolves.get(cacheKey);
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const resolvePromise = this.resolveMusicUrlUncached(
+      params.platform,
+      params.musicInfo,
+      preferred
+    ).then((resolved) => {
+      if (this.urlCacheTtlMs > 0) {
+        if (this.urlCache.size >= MAX_URL_CACHE_ENTRIES) {
+          const oldestKey = this.urlCache.keys().next().value;
+          if (oldestKey) {
+            this.urlCache.delete(oldestKey);
+          }
+        }
+        this.urlCache.set(cacheKey, {
+          resolved,
+          expiresAt: Date.now() + this.urlCacheTtlMs,
+        });
+      }
+      return resolved;
+    });
+
+    this.inFlightResolves.set(cacheKey, resolvePromise);
+    try {
+      return await resolvePromise;
+    } finally {
+      if (this.inFlightResolves.get(cacheKey) === resolvePromise) {
+        this.inFlightResolves.delete(cacheKey);
+      }
+    }
+  }
+
+  private async resolveMusicUrlUncached(
+    platform: string,
+    musicInfo: LxMusicInfoPayload,
+    preferred: AudioQuality
+  ): Promise<ResolvedMusicUrl> {
+    const candidates = this.getOrderedCandidateRecords(platform);
 
     if (candidates.length === 0) {
       throw new CustomSourceError(
         'UNSUPPORTED_SOURCE',
-        `No enabled ready custom source supports platform "${params.platform}"`
+        `No enabled ready custom source supports platform "${platform}"`
       );
     }
 
@@ -353,15 +448,15 @@ export class CustomSourceManager {
     for (const record of candidates) {
       const handle = record.handle;
       if (!handle) continue;
-      const capability = handle.sources[params.platform];
+      const capability = handle.sources[platform];
       if (!capability) continue;
 
       const qualityChain = buildQualityFallbackChain(preferred, capability.qualitys);
       for (const quality of qualityChain) {
         try {
           const url = await handle.requestMusicUrl({
-            source: params.platform,
-            musicInfo: params.musicInfo,
+            source: platform,
+            musicInfo,
             quality,
           });
           return {
@@ -379,7 +474,7 @@ export class CustomSourceManager {
 
     throw new CustomSourceError(
       'INVALID_AUDIO_URL',
-      `Failed to resolve audio URL for "${params.platform}": ${errors.join('; ')}`
+      `Failed to resolve audio URL for "${platform}": ${errors.join('; ')}`
     );
   }
 
@@ -409,6 +504,8 @@ export class CustomSourceManager {
       this.disposeRecordHandle(record);
     }
     this.records.clear();
+    this.urlCache.clear();
+    this.inFlightResolves.clear();
     this.defaultSourceId = null;
   }
 

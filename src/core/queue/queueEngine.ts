@@ -36,6 +36,7 @@ export class QueueEngine {
   private status: QueueState['status'] = 'idle';
   private history: number[] = [];
   private shufflePool: number[] = [];
+  private upcomingRandomIndex: number | null = null;
   private consecutiveErrors = 0;
   private lastError: string | null = null;
   private readonly autoSkipOnError: boolean;
@@ -70,9 +71,56 @@ export class QueueEngine {
     return this.tracks[this.currentIndex] ?? null;
   }
 
+  peekNext(opts: { auto?: boolean } = {}): QueueTrack | null {
+    const auto = opts.auto ?? true;
+    if (this.tracks.length === 0 || this.currentIndex < 0) {
+      return null;
+    }
+    if (this.mode === 'singleLoop' && auto) {
+      return this.getCurrentTrack();
+    }
+    if (this.mode === 'none' && auto) {
+      return null;
+    }
+    if (this.mode === 'random') {
+      if (this.tracks.length === 1) {
+        return this.getCurrentTrack();
+      }
+      if (
+        this.upcomingRandomIndex !== null &&
+        this.shufflePool.includes(this.upcomingRandomIndex)
+      ) {
+        return this.tracks[this.upcomingRandomIndex] ?? null;
+      }
+      if (this.shufflePool.length === 0) {
+        this.rebuildShufflePool(this.currentIndex);
+      }
+      if (this.shufflePool.length === 0) {
+        return null;
+      }
+      const poolIdx = Math.min(
+        this.shufflePool.length - 1,
+        Math.max(0, Math.floor(this.rng() * this.shufflePool.length))
+      );
+      const chosen = this.shufflePool[poolIdx];
+      if (chosen === undefined) return null;
+      this.upcomingRandomIndex = chosen;
+      return this.tracks[chosen] ?? null;
+    }
+    const nextIdx = this.currentIndex + 1;
+    if (nextIdx >= this.tracks.length) {
+      if (this.mode === 'listLoop' || (this.mode === 'singleLoop' && !auto)) {
+        return this.tracks[0] ?? null;
+      }
+      return null;
+    }
+    return this.tracks[nextIdx] ?? null;
+  }
+
   setQueue(tracks: readonly QueueTrack[], startIndex = 0): QueueState {
     this.tracks = [...tracks];
     this.history = [];
+    this.upcomingRandomIndex = null;
     this.consecutiveErrors = 0;
     this.lastError = null;
     if (this.tracks.length === 0) {
@@ -89,6 +137,7 @@ export class QueueEngine {
 
   setMode(mode: PlayMode): QueueState {
     this.mode = mode;
+    this.upcomingRandomIndex = null;
     if (mode === 'random') {
       this.rebuildShufflePool(this.currentIndex);
     }
@@ -128,6 +177,7 @@ export class QueueEngine {
     }
     this.currentIndex = target;
     this.status = 'playing';
+    this.upcomingRandomIndex = null;
     this.consecutiveErrors = 0;
     this.lastError = null;
     this.removeFromShufflePool(target);
@@ -183,6 +233,7 @@ export class QueueEngine {
       return null;
     }
 
+    this.upcomingRandomIndex = null;
     while (this.history.length > 0) {
       const prevIdx = this.history.pop();
       if (prevIdx !== undefined && prevIdx >= 0 && prevIdx < this.tracks.length) {
@@ -226,6 +277,7 @@ export class QueueEngine {
 
     const insertAt = this.currentIndex + 1;
     this.tracks.splice(insertAt, 0, track);
+    this.upcomingRandomIndex = null;
     this.history = this.history.map((idx) => (idx >= insertAt ? idx + 1 : idx));
     this.shufflePool = this.shufflePool.map((idx) => (idx >= insertAt ? idx + 1 : idx));
     this.shufflePool.push(insertAt);
@@ -237,6 +289,7 @@ export class QueueEngine {
     if (idx < 0) return this.getState();
 
     this.tracks.splice(idx, 1);
+    this.upcomingRandomIndex = null;
     if (this.tracks.length === 0) {
       this.currentIndex = -1;
       this.status = 'idle';
@@ -293,6 +346,7 @@ export class QueueEngine {
       }
     }
     this.history = [];
+    this.upcomingRandomIndex = null;
     this.rebuildShufflePool(this.currentIndex);
     return this.getState();
   }
@@ -327,11 +381,21 @@ export class QueueEngine {
     if (this.shufflePool.length === 0) {
       this.rebuildShufflePool(this.currentIndex);
     }
-    const poolIdx = Math.min(
-      this.shufflePool.length - 1,
-      Math.max(0, Math.floor(this.rng() * this.shufflePool.length))
-    );
-    const [chosen] = this.shufflePool.splice(poolIdx, 1);
+    let chosen: number | undefined;
+    if (this.upcomingRandomIndex !== null) {
+      const prePickedIdx = this.shufflePool.indexOf(this.upcomingRandomIndex);
+      this.upcomingRandomIndex = null;
+      if (prePickedIdx >= 0) {
+        [chosen] = this.shufflePool.splice(prePickedIdx, 1);
+      }
+    }
+    if (chosen === undefined) {
+      const poolIdx = Math.min(
+        this.shufflePool.length - 1,
+        Math.max(0, Math.floor(this.rng() * this.shufflePool.length))
+      );
+      [chosen] = this.shufflePool.splice(poolIdx, 1);
+    }
     if (chosen === undefined) {
       this.status = 'ended';
       return null;

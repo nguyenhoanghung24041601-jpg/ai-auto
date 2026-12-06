@@ -2,6 +2,7 @@ import {
   AudioEnginePort,
   AudioInterruptionEvent,
   AudioPlaybackSnapshot,
+  NativeTrackChangeEvent,
   NowPlayingMetadata,
 } from '../audio';
 import { AudioCacheManager, CachedTrackEntry } from '../cache';
@@ -94,6 +95,15 @@ export class PlaybackController {
   private resumeAfterInterruption = false;
   private lastError: string | null = null;
   private loadGeneration = 0;
+  private preloadedTrackId: string | null = null;
+  private preloadedMeta: {
+    readonly trackId: string;
+    readonly quality: AudioQuality;
+    readonly sourceId: string | null;
+    readonly isOffline: boolean;
+  } | null = null;
+  private preloadInFlightTrackId: string | null = null;
+  private retriedFreshUrlTrackId: string | null = null;
 
   constructor(options: PlaybackControllerOptions) {
     this.engine = options.engine;
@@ -110,8 +120,11 @@ export class PlaybackController {
       onDidJustFinish: () => {
         void this.handleTrackFinished();
       },
+      onNativeTrackChanged: (event) => {
+        void this.handleNativeTrackChanged(event);
+      },
       onPlaybackError: (msg) => {
-        void this.handleActiveTrackError(msg);
+        void this.handleActiveTrackError(msg, true);
       },
       onInterruption: (event) => {
         void this.handleSystemInterruption(event);
@@ -246,12 +259,24 @@ export class PlaybackController {
 
   setPlayMode(mode: PlayMode): void {
     this.queue.setMode(mode);
+    this.engine.setSingleLoop?.(mode === 'singleLoop');
+    this.invalidateUpcomingPreload();
     this.emit();
   }
 
   setPreferredQuality(quality: AudioQuality): void {
     this.sourceManager.setPreferredQuality(quality);
+    this.invalidateUpcomingPreload();
     this.emit();
+  }
+
+  invalidateUpcomingPreload(): void {
+    this.preloadedTrackId = null;
+    this.preloadedMeta = null;
+    void this.engine.clearPreloaded?.();
+    if (this.playing) {
+      void this.preloadUpcomingTrack(this.loadGeneration);
+    }
   }
 
   async downloadTrack(
@@ -320,6 +345,10 @@ export class PlaybackController {
 
   async dispose(): Promise<void> {
     this.loadGeneration += 1;
+    this.preloadedTrackId = null;
+    this.preloadedMeta = null;
+    this.preloadInFlightTrackId = null;
+    this.retriedFreshUrlTrackId = null;
     await this.engine.dispose();
     this.listeners.clear();
     this.initialized = false;
@@ -331,7 +360,7 @@ export class PlaybackController {
     return this.trackDetails.get(base.id) ?? base;
   }
 
-  private async loadCurrentTrack(): Promise<boolean> {
+  private async loadCurrentTrack(options: { bypassUrlCache?: boolean } = {}): Promise<boolean> {
     const generation = ++this.loadGeneration;
     const track = this.getCurrentPlayableTrack();
     if (!track) {
@@ -339,6 +368,13 @@ export class PlaybackController {
       this.emit();
       return false;
     }
+
+    if (!options.bypassUrlCache) {
+      this.retriedFreshUrlTrackId = null;
+    }
+    this.preloadedTrackId = null;
+    this.preloadedMeta = null;
+    this.engine.setSingleLoop?.(this.queue.getState().mode === 'singleLoop');
 
     if (track.isLocalUnsupportedOnIos || track.source === 'local') {
       return this.handleActiveTrackError(
@@ -375,6 +411,7 @@ export class PlaybackController {
           platform: track.source,
           musicInfo: toMusicInfoPayload(track),
           preferredQuality,
+          bypassCache: options.bypassUrlCache,
         });
         if (generation !== this.loadGeneration) return false;
         playbackUrl = resolved.url;
@@ -398,12 +435,142 @@ export class PlaybackController {
       this.interrupted = false;
       this.queue.markTrackPlaying();
       this.emit();
+
+      // If current track came from local offline storage, it uses zero network
+      // bandwidth so we can immediately prepare the upcoming track.
+      if (offline) {
+        void this.preloadUpcomingTrack(generation);
+      }
+
       return true;
     } catch (err) {
       if (generation !== this.loadGeneration) return false;
       const reason = err instanceof Error ? err.message : String(err);
-      return this.handleActiveTrackError(reason);
+      return this.handleActiveTrackError(reason, false);
     }
+  }
+
+  private async preloadUpcomingTrack(expectedGeneration: number): Promise<void> {
+    if (expectedGeneration !== this.loadGeneration) return;
+    const current = this.getCurrentPlayableTrack();
+    const nextBase = this.queue.peekNext({ auto: true });
+    if (!nextBase || !current || nextBase.id === current.id) {
+      return;
+    }
+    const nextTrack: PlayableTrack = this.trackDetails.get(nextBase.id) ?? nextBase;
+    if (nextTrack.isLocalUnsupportedOnIos || nextTrack.source === 'local') {
+      return;
+    }
+    if (
+      this.preloadedTrackId === nextTrack.id ||
+      this.preloadInFlightTrackId === nextTrack.id
+    ) {
+      return;
+    }
+
+    this.preloadInFlightTrackId = nextTrack.id;
+    try {
+      const preferredQuality = this.sourceManager.getPreferredQuality();
+      const cached = this.cacheManager
+        ? await this.cacheManager.getCachedEntry(nextTrack.id, preferredQuality)
+        : null;
+
+      if (expectedGeneration !== this.loadGeneration) return;
+
+      let playbackUrl: string;
+      let resolvedQuality: AudioQuality;
+      let resolvedSourceId: string | null;
+      let isOffline = false;
+
+      if (cached) {
+        playbackUrl = cached.fileUri;
+        resolvedQuality = cached.quality;
+        resolvedSourceId = 'offline-cache';
+        isOffline = true;
+      } else {
+        const resolved = await this.sourceManager.resolveMusicUrl({
+          platform: nextTrack.source,
+          musicInfo: toMusicInfoPayload(nextTrack),
+          preferredQuality,
+        });
+        playbackUrl = resolved.url;
+        resolvedQuality = resolved.quality;
+        resolvedSourceId = resolved.sourceId;
+      }
+
+      if (expectedGeneration !== this.loadGeneration) return;
+
+      await this.engine.preloadNext?.({
+        url: playbackUrl,
+        metadata: toNowPlaying(nextTrack),
+      });
+
+      if (expectedGeneration === this.loadGeneration) {
+        this.preloadedTrackId = nextTrack.id;
+        this.preloadedMeta = {
+          trackId: nextTrack.id,
+          quality: resolvedQuality,
+          sourceId: resolvedSourceId,
+          isOffline,
+        };
+      }
+    } catch {
+      // Preload failures are non-fatal; loadCurrentTrack will resolve normally on advance
+    } finally {
+      if (this.preloadInFlightTrackId === nextTrack.id) {
+        this.preloadInFlightTrackId = null;
+      }
+    }
+  }
+
+  private async handleNativeTrackChanged(event: NativeTrackChangeEvent): Promise<void> {
+    const generation = ++this.loadGeneration;
+    if (event.direction === 'prev') {
+      const prevTrack = this.queue.prev();
+      this.preloadedTrackId = null;
+      this.preloadedMeta = null;
+      this.retriedFreshUrlTrackId = null;
+      this.positionSec = 0;
+      this.durationSec = prevTrack?.durationSec ?? 0;
+      this.lastError = null;
+      this.playing = Boolean(prevTrack);
+      this.isBuffering = false;
+      this.emit();
+      return;
+    }
+
+    const nextTrack = this.queue.next({ auto: true });
+    if (!nextTrack) {
+      this.playing = false;
+      this.isBuffering = false;
+      this.emit();
+      return;
+    }
+
+    const matchedMeta =
+      this.preloadedMeta && this.preloadedMeta.trackId === nextTrack.id
+        ? this.preloadedMeta
+        : null;
+
+    this.preloadedTrackId = null;
+    this.preloadedMeta = null;
+    this.retriedFreshUrlTrackId = null;
+    this.positionSec = 0;
+    this.durationSec = nextTrack.durationSec ?? 0;
+    this.lastError = null;
+    this.playing = true;
+    this.isBuffering = false;
+    this.interrupted = false;
+    if (matchedMeta) {
+      this.activeQuality = matchedMeta.quality;
+      this.activeSourceId = matchedMeta.sourceId;
+      this.isOfflineSource = matchedMeta.isOffline;
+    }
+    this.queue.markTrackPlaying();
+    this.emit();
+
+    // Immediately pre-queue track N+2 into native AVQueuePlayer while track N+1 is playing
+    void this.preloadUpcomingTrack(generation);
   }
 
   private async handleTrackFinished(): Promise<void> {
@@ -417,7 +584,24 @@ export class PlaybackController {
     await this.loadCurrentTrack();
   }
 
-  private async handleActiveTrackError(reason: string): Promise<boolean> {
+  private async handleActiveTrackError(
+    reason: string,
+    fromNativePlayback = false
+  ): Promise<boolean> {
+    const current = this.getCurrentPlayableTrack();
+    if (
+      fromNativePlayback &&
+      current &&
+      !this.isOfflineSource &&
+      this.retriedFreshUrlTrackId !== current.id
+    ) {
+      // Cached/signed CDN link may have expired — clear cache and retry once
+      this.retriedFreshUrlTrackId = current.id;
+      this.sourceManager.invalidateCachedUrl(current.source, toMusicInfoPayload(current));
+      await this.engine.clearPreloaded?.();
+      return this.loadCurrentTrack({ bypassUrlCache: true });
+    }
+
     this.lastError = reason;
     this.isBuffering = false;
     this.playing = false;
@@ -454,6 +638,9 @@ export class PlaybackController {
     }
     if (Number.isFinite(snap.durationSec) && snap.durationSec > 0) {
       this.durationSec = snap.durationSec;
+    }
+    if (snap.playing && !snap.isBuffering && snap.positionSec >= 1) {
+      void this.preloadUpcomingTrack(this.loadGeneration);
     }
     this.emit();
   }
