@@ -342,4 +342,71 @@ send(EVENT_NAMES.inited, {
     await controller.dispose();
     sourceManager.disposeAll();
   });
+
+  it('halts immediately on source token/network failure without skipping queue and retries when user presses Play', async () => {
+    let shouldFail = true;
+    const flakyTokenScript = `/*!
+ * @name Flaky Token Source
+ * @version 1.0.0
+ */
+const { EVENT_NAMES, on, send, request } = globalThis.lx;
+on(EVENT_NAMES.request, async ({ info }) => {
+  return new Promise((resolve, reject) => {
+    request('https://api.test/play/' + info.musicInfo.songmid, (err, resp) => {
+      if (err) return reject(err);
+      if (resp.statusCode !== 200) {
+        return reject(new Error('酷我取链失败: 获取服务器令牌失败，请检查网络后重试'));
+      }
+      resolve(resp.body.url);
+    });
+  });
+});
+send(EVENT_NAMES.inited, {
+  status: true,
+  sources: { kw: { type: 'music', actions: ['musicUrl'], qualitys: ['128k', '320k', 'flac'] } }
+});`;
+
+    const engine = new FakeAudioEngine();
+    const queue = createQueueEngine([], { mode: 'listLoop', autoSkipOnError: true });
+    const sourceManager = createCustomSourceManager({
+      defaultQuality: 'auto',
+      transport: async (req) => {
+        if (shouldFail) {
+          return {
+            statusCode: 503,
+            headers: { 'content-type': 'text/plain' },
+            bodyText: '',
+          };
+        }
+        const id = req.url.split('/').pop() ?? '1';
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          bodyText: JSON.stringify({ url: `https://stream.audio.test/${id}_320k.mp3` }),
+        };
+      },
+    });
+    await sourceManager.addFromScript(flakyTokenScript, { id: 'src_flaky' });
+
+    const controller = createPlaybackController({ engine, queue, sourceManager });
+    const ok = await controller.playQueue([TRACKS[0], TRACKS[2]], 0);
+
+    // Must stop on TRACKS[0] (NOT skip to TRACKS[2]) with isBuffering=false
+    expect(ok).toBe(false);
+    expect(controller.getSnapshot().currentTrack?.id).toBe('kw_1');
+    expect(controller.getSnapshot().isBuffering).toBe(false);
+    expect(controller.getSnapshot().playing).toBe(false);
+    expect(controller.getSnapshot().lastError).toContain('获取服务器令牌失败');
+
+    // Network recovers -> user taps Play (resume) -> retries loadCurrentTrack and plays!
+    shouldFail = false;
+    await controller.resume();
+
+    expect(controller.getSnapshot().playing).toBe(true);
+    expect(controller.getSnapshot().lastError).toBeNull();
+    expect(engine.loads.at(-1)?.url).toBe('https://stream.audio.test/1_320k.mp3');
+
+    await controller.dispose();
+    sourceManager.disposeAll();
+  });
 });

@@ -16,9 +16,11 @@ export {
   LX_EVENT_NAMES,
 } from './runtime';
 export {
+  AUTO_QUALITY_PRIORITY,
   buildQualityFallbackChain,
   createCustomSourceManager,
   CustomSourceManager,
+  isSourceTransportFailure,
   QUALITY_PRIORITY,
 } from './sourceManager';
 export { CustomSourceError } from './types';

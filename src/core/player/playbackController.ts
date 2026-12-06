@@ -9,6 +9,7 @@ import { AudioCacheManager, CachedTrackEntry } from '../cache';
 import {
   AudioQuality,
   CustomSourceManager,
+  isSourceTransportFailure,
   LxMusicInfoPayload,
 } from '../custom-source';
 import {
@@ -94,6 +95,7 @@ export class PlaybackController {
   private interrupted = false;
   private resumeAfterInterruption = false;
   private lastError: string | null = null;
+  private hasLoadedActiveTrack = false;
   private loadGeneration = 0;
   private preloadedTrackId: string | null = null;
   private preloadedMeta: {
@@ -234,6 +236,10 @@ export class PlaybackController {
 
   async resume(): Promise<void> {
     if (!this.getCurrentPlayableTrack()) return;
+    if (this.lastError || !this.hasLoadedActiveTrack) {
+      await this.loadCurrentTrack({ bypassUrlCache: true });
+      return;
+    }
     this.interrupted = false;
     this.resumeAfterInterruption = false;
     await this.engine.resume();
@@ -345,6 +351,7 @@ export class PlaybackController {
 
   async dispose(): Promise<void> {
     this.loadGeneration += 1;
+    this.hasLoadedActiveTrack = false;
     this.preloadedTrackId = null;
     this.preloadedMeta = null;
     this.preloadInFlightTrackId = null;
@@ -383,6 +390,7 @@ export class PlaybackController {
     }
 
     this.isBuffering = true;
+    this.hasLoadedActiveTrack = false;
     this.lastError = null;
     this.positionSec = 0;
     this.durationSec = track.durationSec ?? 0;
@@ -430,6 +438,7 @@ export class PlaybackController {
       this.isOfflineSource = offline;
       this.activeQuality = resolvedQuality;
       this.activeSourceId = resolvedSourceId;
+      this.hasLoadedActiveTrack = true;
       this.isBuffering = false;
       this.playing = true;
       this.interrupted = false;
@@ -558,6 +567,7 @@ export class PlaybackController {
     this.positionSec = 0;
     this.durationSec = nextTrack.durationSec ?? 0;
     this.lastError = null;
+    this.hasLoadedActiveTrack = true;
     this.playing = true;
     this.isBuffering = false;
     this.interrupted = false;
@@ -603,8 +613,18 @@ export class PlaybackController {
     }
 
     this.lastError = reason;
+    this.hasLoadedActiveTrack = false;
     this.isBuffering = false;
     this.playing = false;
+
+    // When the custom source server itself is unreachable (e.g. token/network timeout),
+    // stop immediately instead of burning through the whole queue.
+    if (!fromNativePlayback && isSourceTransportFailure(reason)) {
+      await this.engine.pause();
+      this.queue.markTrackPaused();
+      this.emit();
+      return false;
+    }
 
     const result = this.queue.handlePlaybackError(reason);
     if (result.action === 'stopped' || !result.nextTrack) {

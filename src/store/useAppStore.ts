@@ -344,7 +344,7 @@ export interface AppStoreState {
 export function createAppStore(initialDeps: StoreDependencies = {}) {
   let queue: QueueEngine = createQueueEngine([], { mode: 'listLoop', autoSkipOnError: true });
   const sourceManager: CustomSourceManager = createCustomSourceManager({
-    defaultQuality: '320k',
+    defaultQuality: 'auto',
   });
   let cacheManager: AudioCacheManager = new AudioCacheManager({
     fs: initialDeps.cacheFs ?? new MemoryCacheFsFallback(),
@@ -805,6 +805,7 @@ export function createAppStore(initialDeps: StoreDependencies = {}) {
       });
 
       const validQualities: AudioQuality[] = [
+        'auto',
         '128k',
         '192k',
         '320k',

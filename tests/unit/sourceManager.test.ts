@@ -43,6 +43,11 @@ send(EVENT_NAMES.inited, {
 
 describe('CustomSourceManager (Phase 2)', () => {
   it('builds smart quality fallback chains from preferred quality downward', () => {
+    expect(buildQualityFallbackChain('auto', ['128k', '320k', 'flac'])).toEqual([
+      '320k',
+      '128k',
+      'flac',
+    ]);
     expect(buildQualityFallbackChain('flac24bit', ['128k', '320k', 'flac'])).toEqual([
       'flac',
       '320k',
@@ -55,6 +60,41 @@ describe('CustomSourceManager (Phase 2)', () => {
       '320k',
       'flac',
     ]);
+  });
+
+  it('aborts remaining quality retries on the same source when server token/network fails', async () => {
+    let attempts = 0;
+    const tokenFailScript = `/*!
+ * @name Token Fail Source
+ * @version 1.0.0
+ */
+const { EVENT_NAMES, on, send, request } = globalThis.lx;
+on(EVENT_NAMES.request, async () => {
+  return new Promise((_, reject) => {
+    request('https://api.test/token', (err) => {
+      reject(err || new Error('酷我取链失败: 获取服务器令牌失败，请检查网络后重试'));
+    });
+  });
+});
+send(EVENT_NAMES.inited, {
+  status: true,
+  sources: { kw: { type: 'music', actions: ['musicUrl'], qualitys: ['128k', '320k', 'flac'] } }
+});`;
+
+    const manager = createCustomSourceManager({
+      defaultQuality: 'auto',
+      transport: async () => {
+        attempts += 1;
+        return { statusCode: 500, headers: {}, bodyText: '' };
+      },
+    });
+    await manager.addFromScript(tokenFailScript, { id: 'src_token_fail' });
+
+    await expect(
+      manager.resolveMusicUrl({ platform: 'kw', musicInfo: { songmid: '99' } })
+    ).rejects.toThrow('获取服务器令牌失败');
+    expect(attempts).toBe(1);
+    manager.disposeAll();
   });
 
   it('adds sources from script (plain & gz_) and URL, reports init status, and toggles enable/default', async () => {

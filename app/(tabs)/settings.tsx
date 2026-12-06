@@ -33,14 +33,13 @@ import {
 import { ActiveSyncMode, useAppStore } from '../../src/store/useAppStore';
 import { getListBottomInset, getTheme } from '../../src/theme/theme';
 
-const QUALITIES: readonly AudioQuality[] = [
-  '128k',
-  '192k',
-  '320k',
-  'flac',
-  'flac24bit',
-  'hires',
-  'master',
+const QUALITY_OPTIONS: ReadonlyArray<{ id: AudioQuality; label: string }> = [
+  { id: 'auto', label: 'Tự động (Khuyên dùng)' },
+  { id: '320k', label: '320K' },
+  { id: '128k', label: '128K' },
+  { id: 'flac', label: 'FLAC' },
+  { id: 'flac24bit', label: 'FLAC 24-bit' },
+  { id: 'hires', label: 'Hi-Res' },
 ];
 
 const SYNC_MODE_OPTIONS: ReadonlyArray<{ id: ActiveSyncMode; label: string }> = [
@@ -555,16 +554,19 @@ export default function SettingsScreen() {
           Phát nhạc và giao diện
         </Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.text, marginBottom: 12 }]}>
-            Chất lượng âm thanh ưu tiên
+          <Text style={[styles.cardTitle, { color: theme.text, marginBottom: 4 }]}>
+            Chất lượng phát nhạc
+          </Text>
+          <Text style={[styles.helperText, { color: theme.textSecondary, marginTop: 2 }]}>
+            Tự động ưu tiên 320K / 128K ổn định giống LX Music PC, tự chuyển mức dự phòng khi cần.
           </Text>
           <View style={styles.chipWrap}>
-            {QUALITIES.map((q) => {
-              const active = preferredQuality === q;
+            {QUALITY_OPTIONS.map((opt) => {
+              const active = preferredQuality === opt.id;
               return (
                 <Pressable
-                  key={q}
-                  onPress={() => setPreferredQuality(q)}
+                  key={opt.id}
+                  onPress={() => setPreferredQuality(opt.id)}
                   style={({ pressed }) => [
                     styles.qualityChip,
                     {
@@ -580,7 +582,7 @@ export default function SettingsScreen() {
                       { color: active ? theme.primaryBtnText : theme.textSecondary },
                     ]}
                   >
-                    {q.toUpperCase()}
+                    {opt.label}
                   </Text>
                 </Pressable>
               );

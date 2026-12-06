@@ -290,7 +290,7 @@ export async function createCustomSourceRuntime(
     activeAbortControllers.add(controller);
 
     const timeoutMs =
-      typeof opts.timeout === 'number' && opts.timeout > 0 ? opts.timeout : 8000;
+      typeof opts.timeout === 'number' && opts.timeout > 0 ? opts.timeout : 15000;
     const headers: Record<string, string> = { ...(opts.headers ?? {}) };
     const method = (opts.method ?? 'GET').toUpperCase();
     const serializedBody = serializeRequestBody(opts, headers);

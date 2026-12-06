@@ -59,16 +59,63 @@ export const QUALITY_PRIORITY: readonly AudioQuality[] = [
   '128k',
 ];
 
+export const AUTO_QUALITY_PRIORITY: readonly AudioQuality[] = [
+  '320k',
+  '128k',
+  '192k',
+  'flac',
+  'flac24bit',
+  'hires',
+  'spatial',
+  'atmos',
+  'atmos_plus',
+  'master',
+];
+
+export function isSourceTransportFailure(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    message.includes('获取服务器令牌失败') ||
+    message.includes('请检查网络') ||
+    message.includes('无法连接') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('abort') ||
+    lower.includes('network') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('econn') ||
+    lower.includes('enotfound') ||
+    lower.includes('http 5') ||
+    message.includes('状态5')
+  );
+}
+
 export function buildQualityFallbackChain(
   preferred: AudioQuality,
   supported: readonly AudioQuality[]
 ): AudioQuality[] {
-  if (supported.length === 0) {
-    return [preferred];
+  const concreteSupported = supported.filter((q) => q !== 'auto');
+  if (concreteSupported.length === 0) {
+    return preferred === 'auto' ? ['320k', '128k'] : [preferred];
   }
-  const supportedSet = new Set<AudioQuality>(supported);
-  const startIdx = QUALITY_PRIORITY.indexOf(preferred);
+  const supportedSet = new Set<AudioQuality>(concreteSupported);
   const ordered: AudioQuality[] = [];
+
+  if (preferred === 'auto') {
+    for (const q of AUTO_QUALITY_PRIORITY) {
+      if (supportedSet.has(q) && !ordered.includes(q)) {
+        ordered.push(q);
+      }
+    }
+    for (const q of concreteSupported) {
+      if (!ordered.includes(q)) {
+        ordered.push(q);
+      }
+    }
+    return ordered;
+  }
+
+  const startIdx = QUALITY_PRIORITY.indexOf(preferred);
 
   if (supportedSet.has(preferred)) {
     ordered.push(preferred);
@@ -89,7 +136,7 @@ export function buildQualityFallbackChain(
     }
   }
 
-  for (const q of supported) {
+  for (const q of concreteSupported) {
     if (!ordered.includes(q)) {
       ordered.push(q);
     }
@@ -162,7 +209,7 @@ export class CustomSourceManager {
   private idCounter = 0;
 
   constructor(options: CustomSourceManagerOptions = {}) {
-    this.preferredQuality = options.defaultQuality ?? '320k';
+    this.preferredQuality = options.defaultQuality ?? 'auto';
     this.initTimeoutMs = options.initTimeoutMs ?? 10000;
     this.urlCacheTtlMs = options.urlCacheTtlMs ?? DEFAULT_URL_CACHE_TTL_MS;
     this.transport = options.transport ?? defaultManagerTransport;
@@ -468,6 +515,10 @@ export class CustomSourceManager {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           errors.push(`${record.id}[${quality}]: ${msg}`);
+          // Do not hammer the same unreachable/token-failed source across 3-8 qualities
+          if (isSourceTransportFailure(msg)) {
+            break;
+          }
         }
       }
     }

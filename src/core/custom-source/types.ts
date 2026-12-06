@@ -1,6 +1,7 @@
 export type MusicPlatform = 'kw' | 'kg' | 'tx' | 'wy' | 'mg' | 'qs' | 'local';
 
 export type AudioQuality =
+  | 'auto'
   | '128k'
   | '192k'
   | '320k'

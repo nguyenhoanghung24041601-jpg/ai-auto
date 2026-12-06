@@ -20,6 +20,7 @@ import {
   Square,
 } from 'lucide-react-native';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   LayoutChangeEvent,
@@ -33,19 +34,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PlaylistPickerModal } from '../src/components/PlaylistPickerModal';
 import { QueueSheetModal } from '../src/components/QueueSheetModal';
-import { AudioQuality } from '../src/core/custom-source';
+import { isSourceTransportFailure } from '../src/core/custom-source';
 import { PlayMode } from '../src/core/queue';
 import { useAppStore } from '../src/store/useAppStore';
 import { formatDuration, getTheme } from '../src/theme/theme';
-
-const SELECTABLE_QUALITIES: readonly AudioQuality[] = [
-  '128k',
-  '320k',
-  'flac',
-  'flac24bit',
-  'hires',
-  'master',
-];
 
 const MODE_LABELS: Record<PlayMode, string> = {
   listLoop: 'Lặp danh sách',
@@ -91,7 +83,6 @@ export default function FullPlayerScreen() {
   const prevTrack = useAppStore((s) => s.prevTrack);
   const seekTo = useAppStore((s) => s.seekTo);
   const setPlayMode = useAppStore((s) => s.setPlayMode);
-  const setPreferredQuality = useAppStore((s) => s.setPreferredQuality);
   const downloadTrackOffline = useAppStore((s) => s.downloadTrackOffline);
 
   const [queueOpen, setQueueOpen] = useState(false);
@@ -178,7 +169,7 @@ export default function FullPlayerScreen() {
         <View style={styles.headerBadges}>
           <View style={[styles.techTag, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
             <Text style={[styles.techTagText, { color: theme.accent }]}>
-              {track.source.toUpperCase()} · {(playback.activeQuality ?? preferredQuality).toUpperCase()}
+              {track.source.toUpperCase()} · {(playback.activeQuality ?? (preferredQuality === 'auto' ? 'AUTO' : preferredQuality)).toUpperCase()}
             </Text>
           </View>
         </View>
@@ -248,9 +239,16 @@ export default function FullPlayerScreen() {
         ) : null}
 
         {playback.lastError ? (
-          <Text style={[styles.errorBanner, { color: theme.danger }]}>
-            {playback.lastError}
-          </Text>
+          <View style={[styles.errorBox, { backgroundColor: theme.dangerSoft, borderColor: theme.border }]}>
+            <Text style={[styles.errorTitle, { color: theme.danger }]}>
+              {isSourceTransportFailure(playback.lastError)
+                ? 'Không kết nối được máy chủ nguồn nhạc (lỗi mạng / hết thời gian lấy token). Thử đổi Wi-Fi hoặc bấm nút Phát để thử lại.'
+                : 'Không lấy được link phát cho bài này.'}
+            </Text>
+            <Text numberOfLines={3} style={[styles.errorBanner, { color: theme.textSecondary }]}>
+              {playback.lastError}
+            </Text>
+          </View>
         ) : null}
 
         <View style={styles.progressSection}>
@@ -317,8 +315,8 @@ export default function FullPlayerScreen() {
               pressed && styles.mainPlayPressed,
             ]}
           >
-            {playback.isBuffering ? (
-              <Loader2 size={26} color={theme.primaryBtnText} strokeWidth={2} />
+            {playback.isBuffering && !playback.lastError ? (
+              <ActivityIndicator size="small" color={theme.primaryBtnText} />
             ) : playback.playing ? (
               <Pause
                 size={28}
@@ -402,40 +400,6 @@ export default function FullPlayerScreen() {
               Vào playlist
             </Text>
           </Pressable>
-        </View>
-
-        <View style={styles.qualitySection}>
-          <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
-            Chất lượng phát ưu tiên
-          </Text>
-          <View style={styles.qualityRow}>
-            {SELECTABLE_QUALITIES.map((q) => {
-              const selected = preferredQuality === q;
-              return (
-                <Pressable
-                  key={q}
-                  onPress={() => setPreferredQuality(q)}
-                  style={({ pressed }) => [
-                    styles.qualityChip,
-                    {
-                      backgroundColor: selected ? theme.accentSoft : theme.surface,
-                      borderColor: selected ? theme.accentBorder : theme.border,
-                    },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.qualityChipText,
-                      { color: selected ? theme.accent : theme.textSecondary },
-                    ]}
-                  >
-                    {q.toUpperCase()}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
         </View>
       </ScrollView>
 
@@ -569,10 +533,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginBottom: 8,
   },
-  errorBanner: {
-    fontSize: 12,
-    lineHeight: 17,
+  errorBox: {
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 12,
     marginBottom: 8,
+    gap: 4,
+  },
+  errorTitle: {
+    fontSize: 13,
+    fontWeight: '500',
+    lineHeight: 18,
+  },
+  errorBanner: {
+    fontSize: 11,
+    lineHeight: 16,
   },
   progressSection: {
     marginTop: 8,
@@ -664,31 +639,6 @@ const styles = StyleSheet.create({
   actionDivider: {
     width: StyleSheet.hairlineWidth,
     height: 24,
-  },
-  qualitySection: {
-    gap: 10,
-  },
-  sectionLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  qualityRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  qualityChip: {
-    height: 34,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qualityChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
   },
   pressed: {
     opacity: 0.72,
