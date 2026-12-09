@@ -48,8 +48,8 @@ jobs:
           "
 
   build-ipa:
-    name: Build Unsigned IPA (macos-latest)
-    runs-on: macos-latest
+    name: Build Unsigned IPA (macos-26-intel)
+    runs-on: macos-26-intel
     needs: referee-gate
     steps:
       - name: Checkout repository
