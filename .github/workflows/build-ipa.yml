@@ -74,6 +74,14 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$PLIST_PATH"
           /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$PLIST_PATH"
 
+      - name: Cache CocoaPods downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ runner.os }}-cocoapods-${{ hashFiles('package-lock.json', 'app.json') }}
+          restore-keys: |
+            ${{ runner.os }}-cocoapods-
+
       - name: Install CocoaPods
         run: |
           cd ios
