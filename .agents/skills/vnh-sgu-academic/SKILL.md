@@ -33,10 +33,11 @@ Trước khi đưa ra bất kỳ câu trả lời học thuật nào, thực hi�
 3. Nếu giải trắc nghiệm: ghi đáp án đúng kèm giải thích loại trừ từng phương án nhiễu.
 
 ### B. Tạo & Giải Đề Cương Ôn Thi Cuối Kỳ
-Xuất file Markdown vào `exam-prep/<ma-hoac-ten-mon>.md` gồm đủ 4 phần:
+Xuất file Markdown vào `exam-prep/<ma-hoac-ten-mon>.md` (và xuất bản in A4 bằng `python3 scripts/md_to_pdf.py` khi cần) gồm đủ:
+0. **Bảng Tra Cứu Siêu Tốc (Master Index — bắt buộc cho đề mở):** Ánh xạ *Từ khóa đề thi → Mục đề cương → Số Slide → Số trang giáo trình gốc* (phủ **100% mục lục giáo trình**, kể cả các chương cuối không có trong slide).
 1. **Ma trận kiến thức** theo thang Bloom (*Nhận biết – Thông hiểu – Vận dụng*).
 2. **Bảng hệ thống hóa / so sánh** các khái niệm, sự kiện, vùng văn hóa dễ nhầm lẫn.
-3. **Câu hỏi trọng tâm + Đáp án chuẩn** (gồm rubric ý chính để ôn nhanh + đoạn triển khai chuẩn).
+3. **Ngân hàng Module phân tích sâu + Đáp án chuẩn (2 vế chuẩn đề mở SGU):** Tách riêng từng tiểu mục có thể ra câu 4–5 điểm (không gộp nhiều tiểu mục thành gạch đầu dòng cụt). Mỗi module gồm: *Vế 1 (Lý luận phân tích sâu bản chất/cơ chế theo giáo trình)* + *Vế 2 (01 Case Study thực tiễn Việt Nam khớp 1-1 từng luận điểm)*.
 4. **Đề thi thử mô phỏng & Bẫy thường gặp** trong bài thi SGU.
 
 ### C. Lập Dàn Ý & Xuất Code Thuyết Trình (PPTX / HTML)

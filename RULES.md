@@ -59,6 +59,13 @@ Khi tạo hoặc giải đề cương ôn thi cuối kỳ, **BẮT BUỘC** xu�
    - **Câu hỏi tự luận / phân tích:** Có dàn ý chấm điểm (rubric ý chính) + bài giải chuẩn mực để học thuộc ý và triển khai.
    - **Câu hỏi trắc nghiệm (nếu môn thi trắc nghiệm):** Có đáp án đúng + **giải thích vì sao các phương án còn lại sai**.
 4. **Mẹo tránh bẫy đề thi & Đề thi thử mô phỏng:** Chỉ ra các lỗi sinh viên hay mất điểm và tạo bộ câu hỏi tự kiểm tra cuối đề cương.
+5. **Quy chuẩn riêng cho Đề cương Thi Đề mở (60–90 phút) tại SGU (bài học từ đề thi thực tế):**
+   - **Phủ 100% Mục lục giáo trình gốc (không chỉ dừng ở slide):** Mọi chương (đặc biệt các chương cuối không có trong slide) đều phải có nội dung phân tích đầy đủ và **Bảng Tra Cứu Siêu Tốc (Master Index)** ánh xạ *Từ khóa → Mục đề cương → Số Slide → Số trang sách gốc*.
+   - **Cấm gộp quá nhiều tiểu mục lớn vào 1 câu:** Mỗi tiểu mục có khả năng ra thành 1 câu 4–5 điểm phải được tách thành **Module Phân tích Sâu** độc lập, không tóm tắt 3–4 gạch đầu dòng cụt lủn theo slide.
+   - **Bắt buộc thiết kế đủ 2 vế cho từng Module (chuẩn cấu trúc đề mở SGU):**
+     - *Vế 1 — Lý luận phân tích sâu (~3,0đ):* Định nghĩa chuẩn + giải thích bản chất, cơ chế, biểu hiện chi tiết từ giáo trình gốc.
+     - *Vế 2 — Case Study thực tiễn khớp 1-1 (~2,0đ):* Chuẩn bị sẵn ít nhất **01 đối tượng/điểm đến/nhóm khách/sự kiện cụ thể tại Việt Nam** phân tích khớp từng ý lý thuyết ở Vế 1.
+   - **Song song `.md` + `.pdf`:** Lưu bản gốc tại `exam-prep/<ten-mon>.md` để dễ chỉnh sửa (0 token) và xuất bản in A4 bằng `python3 scripts/md_to_pdf.py <file.md>`.
 
 ---
 
