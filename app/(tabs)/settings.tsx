@@ -5,15 +5,18 @@ import {
   HardDrive,
   Moon,
   Plus,
+  RefreshCw,
   Share,
   Star,
   Sun,
   Trash2,
   Unplug,
   Wifi,
+  X,
 } from 'lucide-react-native';
 import {
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,7 +26,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AudioQuality } from '../../src/core/custom-source';
+import {
+  AudioQuality,
+  decodeCustomSourceScript,
+  ManagedSourceSummary,
+  parseScriptMetadata,
+} from '../../src/core/custom-source';
 import {
   pickBackupFileBytes,
   pickCustomSourceScriptText,
@@ -53,6 +61,35 @@ function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+type PendingSourceCandidate =
+  | {
+      readonly kind: 'script';
+      readonly content: string;
+      readonly previewName: string;
+      readonly previewVersion?: string;
+    }
+  | {
+      readonly kind: 'url';
+      readonly url: string;
+      readonly previewName: string;
+    };
+
+function previewScriptInfo(
+  rawScript: string,
+  fallbackName: string
+): { name: string; version?: string } {
+  try {
+    const decoded = decodeCustomSourceScript(rawScript);
+    const meta = parseScriptMetadata(decoded);
+    return {
+      name: meta.name || fallbackName,
+      version: meta.version || undefined,
+    };
+  } catch {
+    return { name: fallbackName };
+  }
 }
 
 export default function SettingsScreen() {
@@ -85,6 +122,7 @@ export default function SettingsScreen() {
   const disconnectSyncServer = useAppStore((s) => s.disconnectSyncServer);
 
   const [sourceUrlInput, setSourceUrlInput] = useState('');
+  const [pendingSource, setPendingSource] = useState<PendingSourceCandidate | null>(null);
   const [syncUrlInput, setSyncUrlInput] = useState(syncServerUrl);
   const [syncAuthCode, setSyncAuthCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -98,19 +136,65 @@ export default function SettingsScreen() {
   const theme = getTheme(themeMode);
   const bottomInset = getListBottomInset(insets.bottom, Boolean(currentTrackId));
 
+  const commitPendingSource = async (
+    candidate: PendingSourceCandidate,
+    overwriteTarget: ManagedSourceSummary | null
+  ) => {
+    setPendingSource(null);
+    setBusy(true);
+    try {
+      const opts = overwriteTarget
+        ? { id: overwriteTarget.id, setAsDefault: overwriteTarget.isDefault }
+        : { setAsDefault: managedSources.length === 0 };
+      const summary =
+        candidate.kind === 'script'
+          ? await addCustomSourceFromScript(candidate.content, opts)
+          : await addCustomSourceFromUrl(candidate.url, opts);
+
+      if (candidate.kind === 'url') {
+        setSourceUrlInput('');
+      }
+
+      if (summary.initStatus === 'ready') {
+        const actionLabel = overwriteTarget
+          ? `Đã ghi đè "${overwriteTarget.metadata.name}" bằng ${summary.metadata.name} (${summary.metadata.version})`
+          : `${summary.metadata.name} (${summary.metadata.version}) sẵn sàng và đã lưu cục bộ`;
+        Alert.alert(
+          overwriteTarget ? 'Đã ghi đè nguồn nhạc' : 'Đã nạp nguồn nhạc',
+          actionLabel
+        );
+      } else {
+        Alert.alert('Lỗi khởi tạo nguồn nhạc', summary.initError ?? 'Unknown error');
+      }
+    } catch (err) {
+      Alert.alert(
+        candidate.kind === 'script'
+          ? 'Không thể nạp file .js'
+          : 'Không thể tải nguồn từ URL',
+        err instanceof Error ? err.message : String(err)
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleImportSourceFile = async () => {
     setBusy(true);
     try {
       const picked = await pickCustomSourceScriptText();
       if (!picked) return;
-      const summary = await addCustomSourceFromScript(picked.content, {
-        setAsDefault: managedSources.length === 0,
-      });
-      if (summary.initStatus === 'ready') {
-        Alert.alert('Đã nạp nguồn nhạc', `${summary.metadata.name} (${summary.metadata.version})`);
-      } else {
-        Alert.alert('Lỗi khởi tạo nguồn nhạc', summary.initError ?? 'Unknown error');
+      const preview = previewScriptInfo(picked.content, picked.name);
+      const candidate: PendingSourceCandidate = {
+        kind: 'script',
+        content: picked.content,
+        previewName: preview.name,
+        previewVersion: preview.version,
+      };
+      if (managedSources.length === 0) {
+        await commitPendingSource(candidate, null);
+        return;
       }
+      setPendingSource(candidate);
     } catch (err) {
       Alert.alert('Không thể nạp file .js', err instanceof Error ? err.message : String(err));
     } finally {
@@ -121,23 +205,16 @@ export default function SettingsScreen() {
   const handleAddSourceUrl = async () => {
     const trimmed = sourceUrlInput.trim();
     if (!trimmed) return;
-    setBusy(true);
-    try {
-      const summary = await addCustomSourceFromUrl(trimmed, {
-        setAsDefault: managedSources.length === 0,
-      });
-      setSourceUrlInput('');
-      Alert.alert(
-        summary.initStatus === 'ready' ? 'Đã thêm nguồn từ URL' : 'Khởi tạo nguồn thất bại',
-        summary.initStatus === 'ready'
-          ? `${summary.metadata.name} sẵn sàng và đã lưu cục bộ`
-          : (summary.initError ?? 'Lỗi không xác định')
-      );
-    } catch (err) {
-      Alert.alert('Không thể tải nguồn từ URL', err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
+    const candidate: PendingSourceCandidate = {
+      kind: 'url',
+      url: trimmed,
+      previewName: trimmed.split('/').pop() || trimmed,
+    };
+    if (managedSources.length === 0) {
+      await commitPendingSource(candidate, null);
+      return;
     }
+    setPendingSource(candidate);
   };
 
   const handleConnectSync = async () => {
@@ -444,7 +521,7 @@ export default function SettingsScreen() {
             </Text>
           </View>
           <Text style={[styles.helperText, { color: theme.textSecondary }]}>
-            Hỗ trợ thêm nhiều tệp .js cùng lúc. Khi nguồn chính (★) lỗi hoặc quá tải, app tự động chuyển sang các nguồn đang bật còn lại.
+            Thêm không giới hạn nguồn .js hoặc chọn ghi đè một nguồn cũ bất kỳ. Khi nguồn chính (★) lỗi hoặc quá tải, app tự động chuyển sang các nguồn đang bật còn lại.
           </Text>
 
           <Pressable
@@ -654,6 +731,133 @@ export default function SettingsScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={pendingSource !== null}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setPendingSource(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setPendingSource(null)}
+          />
+          {pendingSource ? (
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: theme.surface, borderColor: theme.borderStrong },
+              ]}
+            >
+              <View style={styles.modalHeaderRow}>
+                <View style={styles.flex}>
+                  <Text style={[styles.modalCaption, { color: theme.textMuted }]}>
+                    Thêm nguồn nhạc
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.modalTitle, { color: theme.text }]}
+                  >
+                    {pendingSource.previewName}
+                    {pendingSource.kind === 'script' && pendingSource.previewVersion
+                      ? ` (${pendingSource.previewVersion})`
+                      : ''}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setPendingSource(null)}
+                  accessibilityLabel="Đóng"
+                  style={({ pressed }) => [
+                    styles.modalCloseBtn,
+                    { backgroundColor: theme.surfaceElevated },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <X size={16} color={theme.textSecondary} strokeWidth={1.75} />
+                </Pressable>
+              </View>
+
+              <Pressable
+                onPress={() => void commitPendingSource(pendingSource, null)}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  { backgroundColor: theme.accent, marginBottom: 14 },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Plus size={16} color={theme.accentText} strokeWidth={2} />
+                <Text style={[styles.primaryBtnText, { color: theme.accentText }]}>
+                  Thêm mới (giữ tất cả nguồn cũ)
+                </Text>
+              </Pressable>
+
+              <Text style={[styles.modalSubLabel, { color: theme.textSecondary }]}>
+                Hoặc chọn 1 nguồn cũ để ghi đè / thay thế:
+              </Text>
+
+              <ScrollView style={styles.modalSourceList} showsVerticalScrollIndicator={false}>
+                {managedSources.map((src) => {
+                  const sameName =
+                    src.metadata.name.trim().toLowerCase() ===
+                    pendingSource.previewName.trim().toLowerCase();
+                  return (
+                    <Pressable
+                      key={src.id}
+                      onPress={() => void commitPendingSource(pendingSource, src)}
+                      style={({ pressed }) => [
+                        styles.modalSourceRow,
+                        {
+                          borderColor: sameName ? theme.accentBorder : theme.border,
+                          backgroundColor: sameName
+                            ? theme.accentSoft
+                            : theme.surfaceElevated,
+                        },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <RefreshCw
+                        size={15}
+                        color={sameName ? theme.accent : theme.textSecondary}
+                        strokeWidth={1.75}
+                      />
+                      <View style={styles.flex}>
+                        <View style={styles.sourceNameRow}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.sourceName, { color: theme.text }]}
+                          >
+                            {src.metadata.name}
+                          </Text>
+                          {src.isDefault ? (
+                            <Star
+                              size={12}
+                              color={theme.accent}
+                              fill={theme.accent}
+                              strokeWidth={1.75}
+                            />
+                          ) : null}
+                          {sameName ? (
+                            <Text style={[styles.sameNameTag, { color: theme.accent }]}>
+                              Trùng tên
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.sourceMeta, { color: theme.textSecondary }]}
+                        >
+                          {src.metadata.version} · {src.id}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -889,6 +1093,64 @@ const styles = StyleSheet.create({
   },
   cacheClearText: {
     fontSize: 12,
+    fontWeight: '600',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 16,
+    maxHeight: '78%',
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 14,
+  },
+  modalCaption: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginBottom: 2,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    lineHeight: 22,
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalSubLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginBottom: 8,
+  },
+  modalSourceList: {
+    maxHeight: 240,
+  },
+  modalSourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: 8,
+  },
+  sameNameTag: {
+    fontSize: 11,
     fontWeight: '600',
   },
   pressed: {

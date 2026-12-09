@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -7,7 +7,9 @@ import {
   Pencil,
   Play,
   Plus,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react-native';
 import {
   Alert,
@@ -22,6 +24,10 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlaylistPickerModal } from '../../src/components/PlaylistPickerModal';
 import { TrackRow } from '../../src/components/TrackRow';
+import {
+  filterNamedItemsByQuery,
+  filterTracksByQuery,
+} from '../../src/core/library';
 import { PlayableTrack } from '../../src/core/player';
 import { useAppStore, UserPlaylist } from '../../src/store/useAppStore';
 import { getListBottomInset, getTheme } from '../../src/theme/theme';
@@ -48,22 +54,70 @@ export default function LibraryScreen() {
 
   const [tab, setTab] = useState<LibraryTab>('love');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [listQuery, setListQuery] = useState('');
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const [pickerTrack, setPickerTrack] = useState<PlayableTrack | null>(null);
 
+  const toggleSearchBar = () => {
+    setSearchOpen((prev) => {
+      if (prev) {
+        setListQuery('');
+      }
+      return !prev;
+    });
+  };
+
   const selectedPlaylist: UserPlaylist | null =
     userLists.find((pl) => pl.id === selectedPlaylistId) ?? null;
 
-  const activeTracks: readonly PlayableTrack[] =
-    tab === 'love'
-      ? loveList
-      : tab === 'default'
-        ? defaultList
-        : tab === 'recent'
-          ? recentHistory
-          : selectedPlaylist?.tracks ?? [];
+  const activeTracks: readonly PlayableTrack[] = useMemo(
+    () =>
+      tab === 'love'
+        ? loveList
+        : tab === 'default'
+          ? defaultList
+          : tab === 'recent'
+            ? recentHistory
+            : selectedPlaylist?.tracks ?? [],
+    [tab, loveList, defaultList, recentHistory, selectedPlaylist]
+  );
+
+  const trimmedListQuery = listQuery.trim();
+
+  const filteredTracks = useMemo(
+    () => filterTracksByQuery(activeTracks, trimmedListQuery),
+    [activeTracks, trimmedListQuery]
+  );
+
+  const filteredPlaylists = useMemo(
+    () => filterNamedItemsByQuery(userLists, trimmedListQuery),
+    [userLists, trimmedListQuery]
+  );
+
+  const crossLibraryMatches = useMemo(() => {
+    if (!trimmedListQuery || tab !== 'playlists' || selectedPlaylist) {
+      return [];
+    }
+    const seen = new Set<string>();
+    const allTracks: PlayableTrack[] = [];
+    const appendUnique = (tracks: readonly PlayableTrack[]) => {
+      for (const track of tracks) {
+        if (!seen.has(track.id)) {
+          seen.add(track.id);
+          allTracks.push(track);
+        }
+      }
+    };
+    appendUnique(loveList);
+    appendUnique(defaultList);
+    for (const pl of userLists) {
+      appendUnique(pl.tracks);
+    }
+    return filterTracksByQuery(allTracks, trimmedListQuery);
+  }, [trimmedListQuery, tab, selectedPlaylist, loveList, defaultList, userLists]);
 
   const handleCreatePlaylist = () => {
     const trimmed = newPlaylistName.trim();
@@ -97,7 +151,62 @@ export default function LibraryScreen() {
     <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: theme.bg }]}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.text }]}>Thư viện</Text>
+        <Pressable
+          onPress={toggleSearchBar}
+          accessibilityLabel={searchOpen ? 'Đóng tìm kiếm trong thư viện' : 'Tìm trong thư viện'}
+          style={({ pressed }) => [
+            styles.headerSearchBtn,
+            {
+              backgroundColor: searchOpen ? theme.accentSoft : theme.surface,
+              borderColor: searchOpen ? theme.accentBorder : theme.border,
+            },
+            pressed && styles.pressed,
+          ]}
+        >
+          {searchOpen ? (
+            <X size={18} color={theme.accent} strokeWidth={2} />
+          ) : (
+            <Search size={18} color={theme.text} strokeWidth={1.85} />
+          )}
+        </Pressable>
       </View>
+
+      {searchOpen ? (
+        <View style={styles.searchBarWrap}>
+          <View
+            style={[
+              styles.searchBar,
+              { backgroundColor: theme.surface, borderColor: theme.accentBorder },
+            ]}
+          >
+            <Search size={16} color={theme.accent} strokeWidth={1.75} />
+            <TextInput
+              value={listQuery}
+              onChangeText={setListQuery}
+              autoFocus
+              placeholder={
+                tab === 'playlists' && !selectedPlaylist
+                  ? 'Dán hoặc gõ tên bài hát, ca sĩ, playlist...'
+                  : 'Dán hoặc gõ tên bài hát, ca sĩ (Việt / Trung)...'
+              }
+              placeholderTextColor={theme.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              style={[styles.searchInput, { color: theme.text }]}
+            />
+            {listQuery.length > 0 ? (
+              <Pressable
+                onPress={() => setListQuery('')}
+                accessibilityLabel="Xóa từ khóa tìm kiếm"
+                style={({ pressed }) => [styles.clearSearchBtn, pressed && styles.pressed]}
+              >
+                <X size={15} color={theme.textSecondary} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       <View style={[styles.railWrap, { borderBottomColor: theme.border }]}>
         <ScrollView
@@ -114,6 +223,7 @@ export default function LibraryScreen() {
                 onPress={() => {
                   setTab(item.key);
                   setSelectedPlaylistId(null);
+                  setListQuery('');
                 }}
                 style={({ pressed }) => [
                   styles.tabChip,
@@ -153,46 +263,71 @@ export default function LibraryScreen() {
 
       {tab === 'playlists' && !selectedPlaylist ? (
         <View style={styles.flex}>
-          <View style={styles.createRow}>
-            <TextInput
-              value={newPlaylistName}
-              onChangeText={setNewPlaylistName}
-              placeholder="Tên playlist mới"
-              placeholderTextColor={theme.textMuted}
-              returnKeyType="done"
-              onSubmitEditing={handleCreatePlaylist}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: theme.surface,
-                  borderColor: theme.border,
-                  color: theme.text,
-                },
-              ]}
-            />
-            <Pressable
-              onPress={handleCreatePlaylist}
-              style={({ pressed }) => [
-                styles.createBtn,
-                { backgroundColor: theme.accent },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Plus size={16} color={theme.accentText} strokeWidth={2} />
-              <Text style={[styles.createBtnText, { color: theme.accentText }]}>Tạo</Text>
-            </Pressable>
-          </View>
+          {!trimmedListQuery ? (
+            <View style={styles.createRow}>
+              <TextInput
+                value={newPlaylistName}
+                onChangeText={setNewPlaylistName}
+                placeholder="Tên playlist mới"
+                placeholderTextColor={theme.textMuted}
+                returnKeyType="done"
+                onSubmitEditing={handleCreatePlaylist}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    color: theme.text,
+                  },
+                ]}
+              />
+              <Pressable
+                onPress={handleCreatePlaylist}
+                style={({ pressed }) => [
+                  styles.createBtn,
+                  { backgroundColor: theme.accent },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Plus size={16} color={theme.accentText} strokeWidth={2} />
+                <Text style={[styles.createBtnText, { color: theme.accentText }]}>Tạo</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           <FlatList
-            data={userLists}
+            data={filteredPlaylists}
             keyExtractor={(item) => item.id}
             contentContainerStyle={[styles.playlistList, { paddingBottom: bottomInset }]}
             ListEmptyComponent={
-              <View style={styles.empty}>
-                <Text style={[styles.emptyText, { color: theme.textMuted }]}>
-                  Chưa có playlist. Tạo mới ở trên hoặc đồng bộ từ PC trong Cài đặt.
-                </Text>
-              </View>
+              trimmedListQuery && crossLibraryMatches.length > 0 ? undefined : (
+                <View style={styles.empty}>
+                  <Text style={[styles.emptyText, { color: theme.textMuted }]}>
+                    {trimmedListQuery
+                      ? `Không tìm thấy playlist hoặc bài hát khớp "${trimmedListQuery}".`
+                      : 'Chưa có playlist. Tạo mới ở trên hoặc đồng bộ từ PC trong Cài đặt.'}
+                  </Text>
+                </View>
+              )
+            }
+            ListFooterComponent={
+              trimmedListQuery && crossLibraryMatches.length > 0 ? (
+                <View style={styles.crossMatchesBlock}>
+                  <Text style={[styles.crossMatchesTitle, { color: theme.textSecondary }]}>
+                    Bài hát trong thư viện ({crossLibraryMatches.length})
+                  </Text>
+                  {crossLibraryMatches.map((track, idx) => (
+                    <TrackRow
+                      key={`${track.id}_${idx}`}
+                      track={track}
+                      index={idx}
+                      isActive={currentTrackId === track.id}
+                      onPress={() => void playTracks(crossLibraryMatches, idx)}
+                      onAddToPlaylist={() => setPickerTrack(track)}
+                    />
+                  ))}
+                </View>
+              ) : undefined
             }
             renderItem={({ item }) => (
               <View
@@ -238,7 +373,10 @@ export default function LibraryScreen() {
                 ) : (
                   <View style={styles.playlistRow}>
                     <Pressable
-                      onPress={() => setSelectedPlaylistId(item.id)}
+                      onPress={() => {
+                        setSelectedPlaylistId(item.id);
+                        setListQuery('');
+                      }}
                       style={styles.playlistMain}
                     >
                       <View
@@ -281,7 +419,10 @@ export default function LibraryScreen() {
                         <Trash2 size={16} color={theme.danger} strokeWidth={1.75} />
                       </Pressable>
                       <Pressable
-                        onPress={() => setSelectedPlaylistId(item.id)}
+                        onPress={() => {
+                          setSelectedPlaylistId(item.id);
+                          setListQuery('');
+                        }}
                         style={styles.chevronBtn}
                       >
                         <ChevronRight size={17} color={theme.textMuted} strokeWidth={1.75} />
@@ -298,7 +439,10 @@ export default function LibraryScreen() {
           {selectedPlaylist ? (
             <View style={[styles.subHeader, { borderBottomColor: theme.border }]}>
               <Pressable
-                onPress={() => setSelectedPlaylistId(null)}
+                onPress={() => {
+                  setSelectedPlaylistId(null);
+                  setListQuery('');
+                }}
                 style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
               >
                 <ChevronLeft size={18} color={theme.accent} strokeWidth={2} />
@@ -313,56 +457,70 @@ export default function LibraryScreen() {
           {activeTracks.length > 0 ? (
             <View style={styles.playAllRow}>
               <Text style={[styles.countLabel, { color: theme.textSecondary }]}>
-                {activeTracks.length} bài hát
+                {trimmedListQuery
+                  ? `Tìm thấy ${filteredTracks.length} / ${activeTracks.length} bài hát`
+                  : `${activeTracks.length} bài hát`}
               </Text>
-              <Pressable
-                onPress={() => void playTracks(activeTracks, 0)}
-                style={({ pressed }) => [
-                  styles.playAllBtn,
-                  { backgroundColor: theme.accent },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Play
-                  size={13}
-                  color={theme.accentText}
-                  fill={theme.accentText}
-                  strokeWidth={2}
-                />
-                <Text style={[styles.playAllText, { color: theme.accentText }]}>
-                  Phát tất cả
-                </Text>
-              </Pressable>
+              {filteredTracks.length > 0 ? (
+                <Pressable
+                  onPress={() => void playTracks(filteredTracks, 0)}
+                  style={({ pressed }) => [
+                    styles.playAllBtn,
+                    { backgroundColor: theme.accent },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Play
+                    size={13}
+                    color={theme.accentText}
+                    fill={theme.accentText}
+                    strokeWidth={2}
+                  />
+                  <Text style={[styles.playAllText, { color: theme.accentText }]}>
+                    Phát tất cả
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
           <FlatList
-            data={activeTracks}
+            data={filteredTracks}
             keyExtractor={(item, idx) => `${item.id}_${idx}`}
             contentContainerStyle={{ paddingBottom: bottomInset }}
             ListEmptyComponent={
               <View style={styles.empty}>
                 <Text style={[styles.emptyText, { color: theme.textMuted }]}>
-                  Danh sách đang trống
+                  {trimmedListQuery
+                    ? `Không tìm thấy bài hát nào khớp "${trimmedListQuery}"`
+                    : 'Danh sách đang trống'}
                 </Text>
               </View>
             }
-            renderItem={({ item, index }) => (
-              <TrackRow
-                track={item}
-                index={index}
-                isActive={currentTrackId === item.id}
-                onPress={() => void playTracks(activeTracks, index)}
-                onAddToPlaylist={() => setPickerTrack(item)}
-                onRemove={
-                  selectedPlaylist
-                    ? () => removeTrackFromPlaylist(selectedPlaylist.id, item.id)
-                    : tab === 'love'
-                      ? () => toggleFavorite(item)
-                      : undefined
-                }
-              />
-            )}
+            renderItem={({ item, index }) => {
+              const originalIndex = activeTracks.findIndex((t) => t.id === item.id);
+              return (
+                <TrackRow
+                  track={item}
+                  index={index}
+                  isActive={currentTrackId === item.id}
+                  onPress={() =>
+                    void playTracks(
+                      activeTracks,
+                      originalIndex >= 0 ? originalIndex : index
+                    )
+                  }
+                  onAddToPlaylist={() => setPickerTrack(item)}
+                  onRemove={
+                    selectedPlaylist
+                      ? () => removeTrackFromPlaylist(selectedPlaylist.id, item.id)
+                      : tab === 'love'
+                        ? () => toggleFavorite(item)
+                        : undefined
+                  }
+                />
+              );
+            }}
           />
         </View>
       )}
@@ -376,9 +534,20 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   flex: { flex: 1 },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 10,
+  },
+  headerSearchBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontSize: 28,
@@ -420,6 +589,42 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
     lineHeight: 16,
+  },
+  searchBarWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 0,
+    paddingBottom: 10,
+  },
+  searchBar: {
+    height: 42,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  clearSearchBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  crossMatchesBlock: {
+    marginTop: 14,
+    marginHorizontal: -16,
+  },
+  crossMatchesTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    paddingHorizontal: 16,
+    marginBottom: 6,
   },
   createRow: {
     flexDirection: 'row',

@@ -317,7 +317,7 @@ export interface AppStoreState {
   ): Promise<ManagedSourceSummary>;
   addCustomSourceFromUrl(
     url: string,
-    opts?: { setAsDefault?: boolean }
+    opts?: { id?: string; setAsDefault?: boolean }
   ): Promise<ManagedSourceSummary>;
   toggleCustomSource(id: string, enabled: boolean): Promise<ManagedSourceSummary>;
   setDefaultCustomSource(id: string): ManagedSourceSummary;
