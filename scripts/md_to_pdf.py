@@ -11,6 +11,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
+<base href="{base_href}">
 <title>{title}</title>
 <style>
   @page {{
@@ -151,6 +152,20 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   tbody tr:nth-child(even) {{
     background: #f8fafc;
   }}
+  img {{
+    display: block;
+    max-width: 96%;
+    max-height: 118mm;
+    width: auto;
+    height: auto;
+    margin: 6px auto 10px auto;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    padding: 3px;
+    background: #ffffff;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }}
 </style>
 </head>
 <body>
@@ -177,7 +192,9 @@ def convert_md_to_pdf(
         md_text,
         extensions=["tables", "fenced_code", "sane_lists", "nl2br"],
     )
+    base_href = md_path.resolve().parent.as_uri() + "/"
     html = HTML_TEMPLATE.format(
+        base_href=base_href,
         title=md_path.stem,
         header_title=header_title,
         footer_note=footer_note.replace('"', "'"),
