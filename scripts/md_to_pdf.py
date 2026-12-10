@@ -17,7 +17,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     size: A4;
     margin: 15mm 14mm 16mm 14mm;
     @top-left {{
-      content: "SGU — Việt Nam học (7310630) | Tổng quan Văn hóa – Du lịch Việt Nam";
+      content: "{header_title}";
       font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
       font-size: 7.5pt;
       color: #64748b;
@@ -30,7 +30,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       color: #334155;
     }}
     @bottom-left {{
-      content: "Đề cương Đề mở 60 phút — Bám sát Slide 2026 & Giáo trình gốc";
+      content: "{footer_note}";
       font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
       font-size: 7.5pt;
       color: #64748b;
@@ -160,13 +160,29 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 """
 
 
-def convert_md_to_pdf(md_path: pathlib.Path, pdf_path: pathlib.Path) -> None:
+def convert_md_to_pdf(
+    md_path: pathlib.Path,
+    pdf_path: pathlib.Path,
+    header_title: str | None = None,
+    footer_note: str = "SGU — Việt Nam học (7310630) | Đề cương Đề mở — Bám sát Giáo trình gốc",
+) -> None:
     md_text = md_path.read_text(encoding="utf-8")
+    if not header_title:
+        first_h1 = next(
+            (line.lstrip("# ").strip() for line in md_text.splitlines() if line.startswith("# ")),
+            md_path.stem,
+        )
+        header_title = first_h1.replace('"', "'").replace("`", "")
     body = markdown.markdown(
         md_text,
         extensions=["tables", "fenced_code", "sane_lists", "nl2br"],
     )
-    html = HTML_TEMPLATE.format(title=md_path.stem, body=body)
+    html = HTML_TEMPLATE.format(
+        title=md_path.stem,
+        header_title=header_title,
+        footer_note=footer_note.replace('"', "'"),
+        body=body,
+    )
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as tmp:
@@ -192,9 +208,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Convert Markdown file to print-ready A4 PDF.")
     parser.add_argument("md_file", type=pathlib.Path)
     parser.add_argument("-o", "--output", type=pathlib.Path, default=None)
+    parser.add_argument("--header", type=str, default=None)
+    parser.add_argument("--footer", type=str, default="SGU — Việt Nam học (7310630) | Đề cương Đề mở — Bám sát Giáo trình gốc")
     args = parser.parse_args()
     out = args.output or args.md_file.with_suffix(".pdf")
-    convert_md_to_pdf(args.md_file, out)
+    convert_md_to_pdf(args.md_file, out, header_title=args.header, footer_note=args.footer)
     print(f"Generated PDF: {out}")
 
 
