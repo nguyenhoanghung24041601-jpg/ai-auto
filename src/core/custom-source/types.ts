@@ -82,6 +82,15 @@ export interface LxMusicInfoPayload {
   albumName?: string;
   source?: string;
   interval?: string;
+  img?: string;
+  albumId?: string;
+  albumAudioId?: string;
+  strMediaMid?: string;
+  albumMid?: string;
+  copyrightId?: string;
+  types?: unknown[];
+  _types?: object;
+  typeUrl?: object;
   meta?: Record<string, unknown>;
 }
 
@@ -100,7 +109,7 @@ export type LxRequestHandler = (
 
 export interface LxUtils {
   buffer: {
-    from(input: string | Uint8Array | ArrayBuffer, encoding?: string): Uint8Array;
+    from(input: string | ArrayLike<number> | ArrayBuffer, encoding?: string): Uint8Array;
     bufToString(buf: Uint8Array | ArrayBuffer, format?: string): string;
   };
   crypto: {
@@ -112,6 +121,7 @@ export interface LxUtils {
       key: Uint8Array | string,
       iv: Uint8Array | string
     ): Uint8Array;
+    rsaEncrypt(buffer: Uint8Array | string, key: string): Uint8Array;
   };
   zlib: {
     inflate(data: Uint8Array): Promise<Uint8Array>;

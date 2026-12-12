@@ -1,4 +1,5 @@
 import CryptoJS from 'crypto-js';
+import forge from 'node-forge';
 import { deflate, inflate } from 'pako';
 import {
   base64ToBytes,
@@ -73,24 +74,52 @@ function wordArrayToBytes(wordArray: CryptoJS.lib.WordArray): Uint8Array {
   return out;
 }
 
+export class LxBuffer extends Uint8Array {
+  override toString(encoding?: string): string {
+    const enc = (encoding ?? 'utf-8').toLowerCase();
+    if (enc === 'base64') return bytesToBase64(this);
+    if (enc === 'hex') return bytesToHex(this);
+    if (enc === 'latin1' || enc === 'binary' || enc === 'ascii') {
+      let out = '';
+      for (let i = 0; i < this.length; i += 1) {
+        out += String.fromCharCode(this[i]);
+      }
+      return out;
+    }
+    return bytesToUtf8(this);
+  }
+
+  toJSON(): { type: 'Buffer'; data: number[] } {
+    return { type: 'Buffer', data: Array.from(this) };
+  }
+}
+
+function wrapBuffer(bytes: ArrayLike<number>): LxBuffer {
+  const out = new LxBuffer(bytes.length);
+  out.set(bytes as ArrayLike<number>);
+  return out;
+}
+
 export function createLxUtils(): LxUtils {
   return {
     buffer: {
-      from(input: string | Uint8Array | ArrayBuffer, encoding = 'utf-8'): Uint8Array {
+      from(input: string | ArrayLike<number> | ArrayBuffer, encoding = 'utf-8'): Uint8Array {
         if (typeof input !== 'string') {
-          return new Uint8Array(toUint8Array(input));
+          return wrapBuffer(
+            input instanceof ArrayBuffer ? new Uint8Array(input) : (input as ArrayLike<number>)
+          );
         }
         const enc = encoding.toLowerCase();
-        if (enc === 'base64') return base64ToBytes(input);
-        if (enc === 'hex') return hexToBytes(input);
-        if (enc === 'latin1' || enc === 'binary') {
-          const out = new Uint8Array(input.length);
+        if (enc === 'base64') return wrapBuffer(base64ToBytes(input));
+        if (enc === 'hex') return wrapBuffer(hexToBytes(input));
+        if (enc === 'latin1' || enc === 'binary' || enc === 'ascii') {
+          const out = new LxBuffer(input.length);
           for (let i = 0; i < input.length; i += 1) {
             out[i] = input.charCodeAt(i) & 0xff;
           }
           return out;
         }
-        return utf8ToBytes(input);
+        return wrapBuffer(utf8ToBytes(input));
       },
       bufToString(buf: Uint8Array | ArrayBuffer, format = 'utf-8'): string {
         const bytes = toUint8Array(buf);
@@ -113,7 +142,7 @@ export function createLxUtils(): LxUtils {
       },
       randomBytes(size: number): Uint8Array {
         const len = Math.max(0, Math.floor(size));
-        const out = new Uint8Array(len);
+        const out = new LxBuffer(len);
         if (typeof globalThis.crypto?.getRandomValues === 'function') {
           globalThis.crypto.getRandomValues(out);
           return out;
@@ -146,15 +175,32 @@ export function createLxUtils(): LxUtils {
           mode: modeImpl,
           padding: CryptoJS.pad.Pkcs7,
         });
-        return wordArrayToBytes(encrypted.ciphertext);
+        return wrapBuffer(wordArrayToBytes(encrypted.ciphertext));
+      },
+      rsaEncrypt(buffer: Uint8Array | string, key: string): Uint8Array {
+        const data = typeof buffer === 'string' ? utf8ToBytes(buffer) : buffer;
+        const pem = key.includes('BEGIN')
+          ? key
+          : `-----BEGIN PUBLIC KEY-----\n${key}\n-----END PUBLIC KEY-----`;
+        const publicKey = forge.pki.publicKeyFromPem(pem) as forge.pki.rsa.PublicKey;
+        let binary = '';
+        for (let i = 0; i < data.length; i += 1) {
+          binary += String.fromCharCode(data[i]);
+        }
+        const encrypted = publicKey.encrypt(binary, 'RAW');
+        const out = new LxBuffer(encrypted.length);
+        for (let i = 0; i < encrypted.length; i += 1) {
+          out[i] = encrypted.charCodeAt(i) & 0xff;
+        }
+        return out;
       },
     },
     zlib: {
       async inflate(data: Uint8Array): Promise<Uint8Array> {
-        return inflate(data);
+        return wrapBuffer(inflate(data));
       },
       async deflate(data: Uint8Array): Promise<Uint8Array> {
-        return deflate(data);
+        return wrapBuffer(deflate(data));
       },
     },
   };

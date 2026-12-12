@@ -38,6 +38,7 @@ import {
   sharePlayListV2Lxmc,
   sharePortableBackupJson,
 } from '../../src/core/importer/iosFileImporter';
+import { APP_VERSION } from '../../src/appInfo';
 import { ActiveSyncMode, useAppStore } from '../../src/store/useAppStore';
 import { getListBottomInset, getTheme } from '../../src/theme/theme';
 
@@ -510,9 +511,31 @@ export default function SettingsScreen() {
         </View>
 
         {/* Custom Sources */}
-        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
-          Nguồn nhạc tùy chỉnh ({managedSources.length})
-        </Text>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={[styles.sectionLabel, { color: theme.textSecondary, marginTop: 0, marginBottom: 0 }]}>
+            Nguồn nhạc tùy chỉnh ({managedSources.filter((s) => s.enabled).length}/{managedSources.length} đang bật)
+          </Text>
+          {managedSources.some((s) => !s.enabled) ? (
+            <Pressable
+              disabled={busy}
+              onPress={() => {
+                setBusy(true);
+                void Promise.all(
+                  managedSources
+                    .filter((s) => !s.enabled)
+                    .map((s) => toggleCustomSource(s.id, true))
+                ).finally(() => setBusy(false));
+              }}
+              style={({ pressed }) => [
+                styles.enableAllBtn,
+                { backgroundColor: theme.accentSoft, borderColor: theme.accentBorder },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.enableAllText, { color: theme.accent }]}>Bật tất cả</Text>
+            </Pressable>
+          ) : null}
+        </View>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <View style={styles.cardHeaderLeft}>
             <FileCode2 size={17} color={theme.accent} strokeWidth={1.75} />
@@ -521,7 +544,7 @@ export default function SettingsScreen() {
             </Text>
           </View>
           <Text style={[styles.helperText, { color: theme.textSecondary }]}>
-            Thêm không giới hạn nguồn .js hoặc chọn ghi đè một nguồn cũ bất kỳ. Khi nguồn chính (★) lỗi hoặc quá tải, app tự động chuyển sang các nguồn đang bật còn lại.
+            Bật cùng lúc tất cả nguồn: mỗi bài sẽ tự hỏi song song các nguồn đang bật và phát ngay nguồn nào trả nhạc nhanh nhất — bài A ở nguồn 1, bài B ở nguồn 2 đều tự phát mà không cần đổi tay.
           </Text>
 
           <Pressable
@@ -730,6 +753,10 @@ export default function SettingsScreen() {
             </Pressable>
           </View>
         </View>
+
+        <Text style={[styles.versionText, { color: theme.textMuted }]}>
+          LX Music iOS · phiên bản {APP_VERSION}
+        </Text>
       </ScrollView>
 
       <Modal
@@ -875,6 +902,24 @@ const styles = StyleSheet.create({
     lineHeight: 34,
     letterSpacing: -0.4,
     marginBottom: 8,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 16,
+    marginBottom: 8,
+    paddingHorizontal: 2,
+  },
+  enableAllBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  enableAllText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   sectionLabel: {
     fontSize: 13,
@@ -1152,6 +1197,12 @@ const styles = StyleSheet.create({
   sameNameTag: {
     fontSize: 11,
     fontWeight: '600',
+  },
+  versionText: {
+    textAlign: 'center',
+    fontSize: 12,
+    marginTop: 20,
+    fontVariant: ['tabular-nums'],
   },
   pressed: {
     opacity: 0.76,

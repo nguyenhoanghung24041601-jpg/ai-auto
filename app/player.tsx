@@ -34,6 +34,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PlaylistPickerModal } from '../src/components/PlaylistPickerModal';
 import { QueueSheetModal } from '../src/components/QueueSheetModal';
+import { useTrackCover } from '../src/components/useTrackCover';
 import { isSourceTransportFailure } from '../src/core/custom-source';
 import { PlayMode } from '../src/core/queue';
 import { useAppStore } from '../src/store/useAppStore';
@@ -93,6 +94,7 @@ export default function FullPlayerScreen() {
   const theme = getTheme(themeMode);
   const isDark = theme.mode === 'dark';
   const track = playback.currentTrack;
+  const coverUri = useTrackCover(track);
 
   if (!track) {
     return (
@@ -194,8 +196,8 @@ export default function FullPlayerScreen() {
               { backgroundColor: theme.surface, borderColor: theme.borderStrong },
             ]}
           >
-            {track.picUrl ? (
-              <Image source={{ uri: track.picUrl }} style={styles.artwork} />
+            {coverUri ? (
+              <Image source={{ uri: coverUri }} style={styles.artwork} />
             ) : (
               <Disc3 size={76} color={theme.textMuted} strokeWidth={1.2} />
             )}

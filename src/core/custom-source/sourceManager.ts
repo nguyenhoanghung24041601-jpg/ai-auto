@@ -78,6 +78,9 @@ export function isSourceTransportFailure(message: string): boolean {
     message.includes('获取服务器令牌失败') ||
     message.includes('请检查网络') ||
     message.includes('无法连接') ||
+    message.includes('状态429') ||
+    lower.includes('http 429') ||
+    lower.includes('too many requests') ||
     lower.includes('timeout') ||
     lower.includes('timed out') ||
     lower.includes('abort') ||
@@ -88,6 +91,76 @@ export function isSourceTransportFailure(message: string): boolean {
     lower.includes('http 5') ||
     message.includes('状态5')
   );
+}
+
+function isSourceFatalForTrack(message: string): boolean {
+  if (isSourceTransportFailure(message)) return true;
+  const lower = message.toLowerCase();
+  return (
+    message.includes('所有音源均失败') ||
+    message.includes('可用音源') ||
+    lower.includes('copyright protection') ||
+    lower.includes('not available in your region')
+  );
+}
+
+const MULTI_SOURCE_ATTEMPT_TIMEOUT_MS = 8000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function raceFirstSuccess<T>(
+  tasks: ReadonlyArray<() => Promise<T>>
+): Promise<{ result?: T; errors: string[] }> {
+  if (tasks.length === 0) {
+    return Promise.resolve({ errors: [] });
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let remaining = tasks.length;
+    const errors: string[] = [];
+
+    for (const task of tasks) {
+      let p: Promise<T>;
+      try {
+        p = task();
+      } catch (err) {
+        p = Promise.reject(err);
+      }
+      p.then(
+        (value) => {
+          if (!settled) {
+            settled = true;
+            resolve({ result: value, errors });
+          }
+        },
+        (err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          errors.push(msg);
+          remaining -= 1;
+          if (!settled && remaining === 0) {
+            settled = true;
+            resolve({ errors });
+          }
+        }
+      );
+    }
+  });
 }
 
 export function buildQualityFallbackChain(
@@ -348,7 +421,7 @@ export class CustomSourceManager {
     }
 
     record.enabled = enabled;
-    this.sourceCooldownUntil.delete(id);
+    this.clearCooldownForSource(id);
     this.clearUrlCache();
     if (!enabled) {
       this.disposeRecordHandle(record);
@@ -376,7 +449,7 @@ export class CustomSourceManager {
       );
     }
     this.defaultSourceId = id;
-    this.sourceCooldownUntil.delete(id);
+    this.clearCooldownForSource(id);
     this.clearUrlCache();
     return this.toSummary(record);
   }
@@ -386,7 +459,7 @@ export class CustomSourceManager {
     if (!record) return false;
     this.disposeRecordHandle(record);
     this.records.delete(id);
-    this.sourceCooldownUntil.delete(id);
+    this.clearCooldownForSource(id);
     this.clearUrlCache();
     if (this.defaultSourceId === id) {
       this.defaultSourceId = this.findNextReadySourceId(id);
@@ -499,49 +572,199 @@ export class CustomSourceManager {
       );
     }
 
+    const healthy: InternalSourceRecord[] = [];
+    const cooling: InternalSourceRecord[] = [];
+    for (const record of candidates) {
+      if (this.isCoolingDown(record.id, platform)) {
+        cooling.push(record);
+      } else {
+        healthy.push(record);
+      }
+    }
+
     const errors: string[] = [];
 
-    for (const record of candidates) {
-      const handle = record.handle;
-      if (!handle) continue;
-      const capability = handle.sources[platform];
-      if (!capability) continue;
+    if (healthy.length > 0) {
+      const healthyResult = await this.raceCandidateGroup(
+        healthy,
+        platform,
+        musicInfo,
+        preferred,
+        errors
+      );
+      if (healthyResult) return healthyResult;
+    }
 
-      const qualityChain = buildQualityFallbackChain(preferred, capability.qualitys);
-      for (const quality of qualityChain) {
-        try {
-          const url = await handle.requestMusicUrl({
-            source: platform,
-            musicInfo,
-            quality,
-          });
-          this.sourceCooldownUntil.delete(record.id);
-          return {
-            url,
-            quality,
-            sourceId: record.id,
-            sourceName: record.metadata.name,
-          };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          errors.push(`${record.id}[${quality}]: ${msg}`);
-          // Do not hammer the same unreachable/token-failed source across 3-8 qualities;
-          // temporarily demote it so subsequent tracks immediately try healthy backup sources.
-          if (isSourceTransportFailure(msg)) {
-            this.sourceCooldownUntil.set(
-              record.id,
-              Date.now() + SOURCE_FAILURE_COOLDOWN_MS
-            );
-            break;
-          }
-        }
-      }
+    if (cooling.length > 0) {
+      const coolingResult = await this.raceCandidateGroup(
+        cooling,
+        platform,
+        musicInfo,
+        preferred,
+        errors
+      );
+      if (coolingResult) return coolingResult;
     }
 
     throw new CustomSourceError(
       'INVALID_AUDIO_URL',
       `Failed to resolve audio URL for "${platform}": ${errors.join('; ')}`
     );
+  }
+
+  private async raceCandidateGroup(
+    group: readonly InternalSourceRecord[],
+    platform: string,
+    musicInfo: LxMusicInfoPayload,
+    preferred: AudioQuality,
+    errors: string[]
+  ): Promise<ResolvedMusicUrl | null> {
+    if (group.length === 1) {
+      return this.resolveSingleRecordSequential(
+        group[0],
+        platform,
+        musicInfo,
+        preferred,
+        errors
+      );
+    }
+
+    const fatalSources = new Set<string>();
+    const chains = group
+      .map((record) => {
+        const capability = record.handle?.sources[platform];
+        if (!record.handle || !capability) return null;
+        return {
+          record,
+          qualities: buildQualityFallbackChain(preferred, capability.qualitys),
+        };
+      })
+      .filter((entry): entry is { record: InternalSourceRecord; qualities: AudioQuality[] } =>
+        Boolean(entry && entry.qualities.length > 0)
+      );
+
+    // Pass 1: race every enabled source in parallel at its top preferred quality.
+    // Whichever source has the track and responds first wins immediately.
+    const pass1 = await raceFirstSuccess(
+      chains.map(({ record, qualities }) => () =>
+        this.attemptSourceQuality(
+          record,
+          platform,
+          musicInfo,
+          qualities[0],
+          fatalSources,
+          MULTI_SOURCE_ATTEMPT_TIMEOUT_MS
+        )
+      )
+    );
+    if (pass1.result) return pass1.result;
+    errors.push(...pass1.errors);
+
+    // Pass 2: only if ALL sources failed at top quality, race fallback qualities
+    // across sources that didn't hit a fatal transport/copyright/platform failure.
+    const fallbackTasks = chains
+      .filter(({ record, qualities }) => !fatalSources.has(record.id) && qualities.length > 1)
+      .map(({ record, qualities }) => async (): Promise<ResolvedMusicUrl> => {
+        let lastErr: unknown = new Error('Fallback quality failed');
+        for (const quality of qualities.slice(1)) {
+          try {
+            return await this.attemptSourceQuality(
+              record,
+              platform,
+              musicInfo,
+              quality,
+              fatalSources,
+              MULTI_SOURCE_ATTEMPT_TIMEOUT_MS
+            );
+          } catch (err) {
+            lastErr = err;
+            if (fatalSources.has(record.id)) break;
+          }
+        }
+        throw lastErr;
+      });
+
+    if (fallbackTasks.length > 0) {
+      const pass2 = await raceFirstSuccess(fallbackTasks);
+      if (pass2.result) return pass2.result;
+      errors.push(...pass2.errors);
+    }
+
+    return null;
+  }
+
+  private async resolveSingleRecordSequential(
+    record: InternalSourceRecord,
+    platform: string,
+    musicInfo: LxMusicInfoPayload,
+    preferred: AudioQuality,
+    errors: string[]
+  ): Promise<ResolvedMusicUrl | null> {
+    const handle = record.handle;
+    const capability = handle?.sources[platform];
+    if (!handle || !capability) return null;
+
+    const fatalSources = new Set<string>();
+    const qualityChain = buildQualityFallbackChain(preferred, capability.qualitys);
+    for (const quality of qualityChain) {
+      try {
+        return await this.attemptSourceQuality(
+          record,
+          platform,
+          musicInfo,
+          quality,
+          fatalSources
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(msg);
+        if (fatalSources.has(record.id)) {
+          break;
+        }
+      }
+    }
+    return null;
+  }
+
+  private async attemptSourceQuality(
+    record: InternalSourceRecord,
+    platform: string,
+    musicInfo: LxMusicInfoPayload,
+    quality: AudioQuality,
+    fatalSources: Set<string>,
+    timeoutMs?: number
+  ): Promise<ResolvedMusicUrl> {
+    const handle = record.handle;
+    if (!handle) {
+      throw new Error(`${record.id}[${quality}]: source handle missing`);
+    }
+    const cooldownKey = this.cooldownKey(record.id, platform);
+    try {
+      const reqPromise = handle.requestMusicUrl({
+        source: platform,
+        musicInfo,
+        quality,
+      });
+      const url = timeoutMs
+        ? await withTimeout(reqPromise, timeoutMs, `${record.id}[${quality}]`)
+        : await reqPromise;
+      this.sourceCooldownUntil.delete(cooldownKey);
+      return {
+        url,
+        quality,
+        sourceId: record.id,
+        sourceName: record.metadata.name,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isSourceTransportFailure(msg)) {
+        this.sourceCooldownUntil.set(cooldownKey, Date.now() + SOURCE_FAILURE_COOLDOWN_MS);
+        fatalSources.add(record.id);
+      } else if (isSourceFatalForTrack(msg)) {
+        fatalSources.add(record.id);
+      }
+      throw new Error(`${record.id}[${quality}]: ${msg}`);
+    }
   }
 
   async resolvePicUrl(params: {
@@ -633,8 +856,31 @@ export class CustomSourceManager {
     }
   }
 
+  private cooldownKey(id: string, platform: string): string {
+    return `${id}::${platform}`;
+  }
+
+  private clearCooldownForSource(id: string): void {
+    const prefix = `${id}::`;
+    for (const key of this.sourceCooldownUntil.keys()) {
+      if (key === id || key.startsWith(prefix)) {
+        this.sourceCooldownUntil.delete(key);
+      }
+    }
+  }
+
+  private isCoolingDown(id: string, platform: string): boolean {
+    const key = this.cooldownKey(id, platform);
+    const until = this.sourceCooldownUntil.get(key);
+    if (until === undefined) return false;
+    if (until <= Date.now()) {
+      this.sourceCooldownUntil.delete(key);
+      return false;
+    }
+    return true;
+  }
+
   private getOrderedCandidateRecords(platform: string): InternalSourceRecord[] {
-    const now = Date.now();
     const all = Array.from(this.records.values()).filter(
       (r) =>
         r.enabled &&
@@ -643,19 +889,9 @@ export class CustomSourceManager {
         Boolean(r.handle.sources[platform])
     );
 
-    const isCoolingDown = (id: string): boolean => {
-      const until = this.sourceCooldownUntil.get(id);
-      if (until === undefined) return false;
-      if (until <= now) {
-        this.sourceCooldownUntil.delete(id);
-        return false;
-      }
-      return true;
-    };
-
     all.sort((a, b) => {
-      const aCooling = isCoolingDown(a.id);
-      const bCooling = isCoolingDown(b.id);
+      const aCooling = this.isCoolingDown(a.id, platform);
+      const bCooling = this.isCoolingDown(b.id, platform);
       if (aCooling !== bCooling) return aCooling ? 1 : -1;
       if (a.id === this.defaultSourceId) return -1;
       if (b.id === this.defaultSourceId) return 1;

@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { PlayableTrack } from '../core/player';
 import { useAppStore } from '../store/useAppStore';
 import { formatDuration, getTheme } from '../theme/theme';
+import { useTrackCover } from './useTrackCover';
 
 interface TrackRowProps {
   track: PlayableTrack;
@@ -27,6 +28,7 @@ export function TrackRow({
   const toggleFavorite = useAppStore((s) => s.toggleFavorite);
   const insertNextInQueue = useAppStore((s) => s.insertNextInQueue);
   const theme = getTheme(themeMode);
+  const coverUri = useTrackCover(track);
 
   const hasDuration = typeof track.durationSec === 'number' && track.durationSec > 0;
 
@@ -61,9 +63,9 @@ export function TrackRow({
         </View>
       ) : null}
 
-      {track.picUrl ? (
+      {coverUri ? (
         <Image
-          source={{ uri: track.picUrl }}
+          source={{ uri: coverUri }}
           style={[styles.cover, { borderColor: theme.border }]}
         />
       ) : (

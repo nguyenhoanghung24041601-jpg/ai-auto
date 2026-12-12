@@ -6,11 +6,13 @@ import {
   NowPlayingMetadata,
 } from '../audio';
 import { AudioCacheManager, CachedTrackEntry } from '../cache';
+import { getCoverResolver } from '../cover';
 import {
   AudioQuality,
   CustomSourceManager,
   isSourceTransportFailure,
   LxMusicInfoPayload,
+  ResolvedMusicUrl,
 } from '../custom-source';
 import {
   computeProgress,
@@ -47,19 +49,50 @@ export interface PlaybackControllerOptions {
   readonly queue: QueueEngine;
   readonly sourceManager: CustomSourceManager;
   readonly cacheManager?: AudioCacheManager;
+  /** Like LX PC "switch source": find the same song on other platforms when playback URL fails. */
+  readonly findAlternativeTracks?: (
+    track: PlayableTrack
+  ) => Promise<readonly PlayableTrack[]>;
 }
 
 export type PlaybackStateListener = (snapshot: PlaybackControllerSnapshot) => void;
 
+function formatInterval(durationSec: number | undefined): string | undefined {
+  if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0) {
+    return undefined;
+  }
+  const mins = Math.floor(durationSec / 60);
+  const secs = Math.floor(durationSec % 60);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 function toMusicInfoPayload(track: PlayableTrack): LxMusicInfoPayload {
+  const meta = track.meta ?? {};
+  const pick = (key: string): string | undefined => {
+    const value = meta[key];
+    return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+  };
+  const qualitys = Array.isArray(meta.qualitys) ? meta.qualitys : [];
+  const _qualitys =
+    meta._qualitys && typeof meta._qualitys === 'object' ? meta._qualitys : {};
   return {
     id: track.id,
-    songmid: track.songmid ?? (track.meta?.songId as string | number | undefined) ?? track.id,
-    hash: track.hash ?? (track.meta?.hash as string | undefined),
+    songmid: track.songmid ?? (meta.songId as string | number | undefined) ?? track.id,
+    hash: track.hash ?? (meta.hash as string | undefined),
     name: track.name,
     singer: track.singer,
-    albumName: track.albumName ?? (track.meta?.albumName as string | undefined),
+    albumName: track.albumName ?? (meta.albumName as string | undefined),
     source: track.source,
+    interval: formatInterval(track.durationSec),
+    img: track.picUrl ?? pick('picUrl'),
+    albumId: pick('albumId'),
+    albumAudioId: pick('albumAudioId'),
+    strMediaMid: pick('strMediaMid'),
+    albumMid: pick('albumMid'),
+    copyrightId: pick('copyrightId') ?? (track.source === 'mg' ? track.songmid : undefined),
+    types: qualitys,
+    _types: _qualitys,
+    typeUrl: {},
     meta: track.meta,
   };
 }
@@ -81,6 +114,7 @@ export class PlaybackController {
   private readonly queue: QueueEngine;
   private readonly sourceManager: CustomSourceManager;
   private readonly cacheManager?: AudioCacheManager;
+  private readonly findAlternativeTracks?: PlaybackControllerOptions['findAlternativeTracks'];
   private readonly trackDetails = new Map<string, PlayableTrack>();
   private readonly listeners = new Set<PlaybackStateListener>();
 
@@ -112,6 +146,7 @@ export class PlaybackController {
     this.queue = options.queue;
     this.sourceManager = options.sourceManager;
     this.cacheManager = options.cacheManager;
+    this.findAlternativeTracks = options.findAlternativeTracks;
   }
 
   async initialize(): Promise<void> {
@@ -415,9 +450,7 @@ export class PlaybackController {
         resolvedSourceId = 'offline-cache';
         offline = true;
       } else {
-        const resolved = await this.sourceManager.resolveMusicUrl({
-          platform: track.source,
-          musicInfo: toMusicInfoPayload(track),
+        const resolved = await this.resolveWithAlternatives(track, {
           preferredQuality,
           bypassCache: options.bypassUrlCache,
         });
@@ -434,6 +467,10 @@ export class PlaybackController {
       });
 
       if (generation !== this.loadGeneration) return false;
+
+      if (!track.picUrl) {
+        void this.applyLockScreenCover(track, generation);
+      }
 
       this.isOfflineSource = offline;
       this.activeQuality = resolvedQuality;
@@ -456,6 +493,60 @@ export class PlaybackController {
       if (generation !== this.loadGeneration) return false;
       const reason = err instanceof Error ? err.message : String(err);
       return this.handleActiveTrackError(reason, false);
+    }
+  }
+
+  private async resolveWithAlternatives(
+    track: PlayableTrack,
+    params: { preferredQuality: AudioQuality; bypassCache?: boolean }
+  ): Promise<ResolvedMusicUrl> {
+    try {
+      return await this.sourceManager.resolveMusicUrl({
+        platform: track.source,
+        musicInfo: toMusicInfoPayload(track),
+        preferredQuality: params.preferredQuality,
+        bypassCache: params.bypassCache,
+      });
+    } catch (primaryErr) {
+      const finder = this.findAlternativeTracks;
+      if (!finder) throw primaryErr;
+
+      let alternatives: readonly PlayableTrack[] = [];
+      try {
+        alternatives = await finder(track);
+      } catch {
+        alternatives = [];
+      }
+
+      for (const alt of alternatives) {
+        try {
+          return await this.sourceManager.resolveMusicUrl({
+            platform: alt.source,
+            musicInfo: toMusicInfoPayload(alt),
+            preferredQuality: params.preferredQuality,
+            bypassCache: params.bypassCache,
+          });
+        } catch {
+          // try next matching candidate
+        }
+      }
+
+      const baseMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+      throw new Error(
+        alternatives.length > 0
+          ? `${baseMsg} (đã thử đổi sang ${alternatives.length} bản khớp trên nền tảng khác nhưng đều lỗi)`
+          : baseMsg
+      );
+    }
+  }
+
+  private async applyLockScreenCover(track: PlayableTrack, generation: number): Promise<void> {
+    try {
+      const url = await getCoverResolver().resolve(track);
+      if (!url || generation !== this.loadGeneration) return;
+      await this.engine.updateNowPlaying(toNowPlaying(track, url));
+    } catch {
+      // Artwork is best-effort
     }
   }
 
@@ -497,11 +588,7 @@ export class PlaybackController {
         resolvedSourceId = 'offline-cache';
         isOffline = true;
       } else {
-        const resolved = await this.sourceManager.resolveMusicUrl({
-          platform: nextTrack.source,
-          musicInfo: toMusicInfoPayload(nextTrack),
-          preferredQuality,
-        });
+        const resolved = await this.resolveWithAlternatives(nextTrack, { preferredQuality });
         playbackUrl = resolved.url;
         resolvedQuality = resolved.quality;
         resolvedSourceId = resolved.sourceId;

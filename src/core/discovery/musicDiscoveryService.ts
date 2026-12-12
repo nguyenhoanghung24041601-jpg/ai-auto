@@ -18,10 +18,18 @@ export const DISCOVERY_PLATFORMS: readonly PlatformInfo[] = [
 
 export const LEADERBOARD_CATALOG: Readonly<Record<DiscoveryPlatform, readonly LeaderboardInfo[]>> = {
   kw: [
-    { id: 'kw__93', bangId: '93', name: 'Bảng Tăng Hạng (Soaring)', platform: 'kw', description: 'Cập nhật hàng ngày' },
-    { id: 'kw__17', bangId: '17', name: 'Bảng Nhạc Mới (New)', platform: 'kw', description: 'Bài hát mới phát hành' },
-    { id: 'kw__16', bangId: '16', name: 'Bảng Nhạc Hot (Hot)', platform: 'kw', description: 'Phổ biến nhất trên Kuwo' },
-    { id: 'kw__158', bangId: '158', name: 'Bảng Xu Hướng (Trending)', platform: 'kw', description: 'Nhạc thịnh hành mạng xã hội' },
+    { id: 'kw__93', bangId: '93', name: 'Tăng hạng 飙升榜', platform: 'kw', description: 'Tăng lượt nghe nhanh nhất tuần' },
+    { id: 'kw__158', bangId: '158', name: 'Douyin 抖音热歌榜', platform: 'kw', description: 'Nhạc hot Douyin (có cả bài cũ viral lại)' },
+    { id: 'kw__17', bangId: '17', name: 'Nhạc mới 新歌榜', platform: 'kw', description: 'Bài hát mới phát hành' },
+    { id: 'kw__16', bangId: '16', name: 'Nhạc hot 热歌榜', platform: 'kw', description: 'Phổ biến nhất trên Kuwo' },
+    { id: 'kw__153', bangId: '153', name: 'Mạng xã hội mới 网红新歌榜', platform: 'kw', description: 'Bài mới hot trên mạng' },
+    { id: 'kw__176', bangId: '176', name: 'DJ 嗨歌榜', platform: 'kw', description: 'Bản DJ / remix' },
+    { id: 'kw__284', bangId: '284', name: 'Bình luận hot 热评榜', platform: 'kw', description: 'Nhiều bình luận nhất' },
+    { id: 'kw__187', bangId: '187', name: 'Xu hướng 流行趋势榜', platform: 'kw', description: 'Nhạc thịnh hành' },
+    { id: 'kw__182', bangId: '182', name: 'Quảng Đông 粤语榜', platform: 'kw', description: 'Nhạc Quảng Đông' },
+    { id: 'kw__22', bangId: '22', name: 'Âu Mỹ 欧美榜', platform: 'kw', description: 'Nhạc Âu Mỹ' },
+    { id: 'kw__183', bangId: '183', name: 'Nhật 日语榜', platform: 'kw', description: 'Nhạc Nhật' },
+    { id: 'kw__184', bangId: '184', name: 'Hàn 韩语榜', platform: 'kw', description: 'Nhạc Hàn' },
   ],
   kg: [
     { id: 'kg__8888', bangId: '8888', name: 'Kugou TOP 500', platform: 'kg', description: 'Top 500 bài nghe nhiều nhất' },
@@ -603,7 +611,9 @@ export class MusicDiscoveryService {
       albumName: decodeHtmlEntities(asString(item.ALBUM || item.album)),
       picUrl,
       source: 'kw',
-      durationSec: asNumber(item.DURATION || item.duration, 0),
+      // Kuwo leaderboard items carry a bogus `duration` (rank counter); the real
+      // length lives in `song_duration`. Search/playlist items use DURATION / duration.
+      durationSec: asNumber(item.song_duration || item.DURATION || item.duration, 0),
       meta: {
         songId,
         albumName: decodeHtmlEntities(asString(item.ALBUM || item.album)),

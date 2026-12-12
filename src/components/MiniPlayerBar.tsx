@@ -4,6 +4,7 @@ import { ListMusic, Music2, Pause, Play, SkipForward } from 'lucide-react-native
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppStore } from '../store/useAppStore';
 import { getTheme, MINI_PLAYER_HEIGHT } from '../theme/theme';
+import { useTrackCover } from './useTrackCover';
 
 interface MiniPlayerBarProps {
   onOpenQueue: () => void;
@@ -19,6 +20,7 @@ export function MiniPlayerBar({ onOpenQueue }: MiniPlayerBarProps) {
   const isDark = theme.mode === 'dark';
 
   const track = playback.currentTrack;
+  const coverUri = useTrackCover(track);
   if (!track) return null;
 
   const progressPct = Math.max(0, Math.min(100, Math.round(playback.progress.ratio * 100)));
@@ -57,9 +59,9 @@ export function MiniPlayerBar({ onOpenQueue }: MiniPlayerBarProps) {
           style={({ pressed }) => [styles.inner, pressed && styles.innerPressed]}
           accessibilityLabel="Mở trình phát nhạc"
         >
-          {track.picUrl ? (
+          {coverUri ? (
             <Image
-              source={{ uri: track.picUrl }}
+              source={{ uri: coverUri }}
               style={[styles.cover, { borderColor: theme.border }]}
             />
           ) : (

@@ -25,6 +25,7 @@ import {
   NormalizedTrack,
 } from '../core/importer';
 import {
+  createAlternativeTrackFinder,
   createPlaybackController,
   PlayableTrack,
   PlaybackController,
@@ -352,11 +353,14 @@ export function createAppStore(initialDeps: StoreDependencies = {}) {
   let storage: StoragePort = initialDeps.storage ?? new MemoryStorageFallback();
   let discovery: MusicDiscoveryService =
     initialDeps.discovery ?? createMusicDiscoveryService();
+  const findAlternativeTracks = (track: PlayableTrack): Promise<readonly PlayableTrack[]> =>
+    createAlternativeTrackFinder(discovery)(track);
   let controller: PlaybackController = createPlaybackController({
     engine: initialDeps.engine ?? new MemoryAudioEngineFallback(),
     queue,
     sourceManager,
     cacheManager,
+    findAlternativeTracks: (track) => findAlternativeTracks(track),
   });
   let syncTransport: HttpTransport | undefined = initialDeps.syncTransport;
   let syncWebSocketFactory: WebSocketFactory | undefined = initialDeps.syncWebSocketFactory;
@@ -911,6 +915,7 @@ export function createAppStore(initialDeps: StoreDependencies = {}) {
             queue,
             sourceManager,
             cacheManager,
+            findAlternativeTracks: (track) => findAlternativeTracks(track),
           });
           syncPlaybackSub();
         }
