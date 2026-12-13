@@ -43,6 +43,7 @@ export interface CustomSourceManagerOptions {
   readonly initTimeoutMs?: number;
   readonly urlCacheTtlMs?: number;
   readonly transport?: HttpTransport;
+  readonly verifyResolvedUrl?: (url: string) => Promise<void>;
   readonly onUpdateAlert?: (sourceId: string, payload: LxUpdateAlertPayload) => void;
 }
 
@@ -104,7 +105,42 @@ function isSourceFatalForTrack(message: string): boolean {
   );
 }
 
-const MULTI_SOURCE_ATTEMPT_TIMEOUT_MS = 8000;
+const MULTI_SOURCE_ATTEMPT_TIMEOUT_MS = 5000;
+const URL_PROBE_TIMEOUT_MS = 4000;
+
+export async function probePlayableAudioUrl(
+  url: string,
+  timeoutMs = URL_PROBE_TIMEOUT_MS
+): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-1' },
+      signal: controller.signal,
+    });
+    if (response.status >= 400) {
+      throw new Error(`Audio URL unreachable (HTTP ${response.status})`);
+    }
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    if (
+      contentType.includes('text/html') ||
+      contentType.includes('application/json') ||
+      contentType.includes('text/plain')
+    ) {
+      throw new Error(`Audio URL returned non-audio content (${contentType})`);
+    }
+    try {
+      await response.body?.cancel();
+    } catch {
+      // Ignore stream cancel errors on React Native fetch
+    }
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -277,6 +313,7 @@ export class CustomSourceManager {
   private readonly initTimeoutMs: number;
   private readonly urlCacheTtlMs: number;
   private readonly transport: HttpTransport;
+  private verifyResolvedUrl?: (url: string) => Promise<void>;
   private readonly onUpdateAlert?: (
     sourceId: string,
     payload: LxUpdateAlertPayload
@@ -288,7 +325,20 @@ export class CustomSourceManager {
     this.initTimeoutMs = options.initTimeoutMs ?? 10000;
     this.urlCacheTtlMs = options.urlCacheTtlMs ?? DEFAULT_URL_CACHE_TTL_MS;
     this.transport = options.transport ?? defaultManagerTransport;
+    this.verifyResolvedUrl = options.verifyResolvedUrl;
     this.onUpdateAlert = options.onUpdateAlert;
+  }
+
+  setUrlVerifier(verifier: ((url: string) => Promise<void>) | undefined): void {
+    this.verifyResolvedUrl = verifier;
+  }
+
+  markSourceFailed(id: string, platform: string): void {
+    if (!id || !platform) return;
+    this.sourceCooldownUntil.set(
+      this.cooldownKey(id, platform),
+      Date.now() + SOURCE_FAILURE_COOLDOWN_MS
+    );
   }
 
   getPreferredQuality(): AudioQuality {
@@ -383,15 +433,16 @@ export class CustomSourceManager {
       );
     }
 
+    const fetchTimeoutMs = Math.max(this.initTimeoutMs, 20000);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.initTimeoutMs);
+    const timer = setTimeout(() => controller.abort(), fetchTimeoutMs);
     let response;
     try {
       response = await this.transport({
         url,
         method: 'GET',
         headers: { 'User-Agent': 'lx-music-ios' },
-        timeoutMs: this.initTimeoutMs,
+        timeoutMs: fetchTimeoutMs,
         signal: controller.signal,
       });
     } finally {
@@ -748,6 +799,13 @@ export class CustomSourceManager {
       const url = timeoutMs
         ? await withTimeout(reqPromise, timeoutMs, `${record.id}[${quality}]`)
         : await reqPromise;
+      if (this.verifyResolvedUrl) {
+        await withTimeout(
+          this.verifyResolvedUrl(url),
+          URL_PROBE_TIMEOUT_MS,
+          `${record.id}[probe]`
+        );
+      }
       this.sourceCooldownUntil.delete(cooldownKey);
       return {
         url,
@@ -757,7 +815,11 @@ export class CustomSourceManager {
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (isSourceTransportFailure(msg)) {
+      if (
+        isSourceTransportFailure(msg) ||
+        msg.includes('Audio URL unreachable') ||
+        msg.includes('Audio URL returned non-audio')
+      ) {
         this.sourceCooldownUntil.set(cooldownKey, Date.now() + SOURCE_FAILURE_COOLDOWN_MS);
         fatalSources.add(record.id);
       } else if (isSourceFatalForTrack(msg)) {

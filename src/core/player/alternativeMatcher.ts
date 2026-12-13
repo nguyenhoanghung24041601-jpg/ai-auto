@@ -17,7 +17,7 @@ function splitSingers(singer: string): string[] {
   return singer
     .normalize('NFKC')
     .toLowerCase()
-    .split(/[、,，&＆/／;；+]|\sfeat\.?\s|\s×\s|\sx\s/)
+    .split(/[、,，&＆/／;；+()（）[\]【】]|\sfeat\.?\s|\s×\s|\sx\s/)
     .map((part) => part.replace(PUNCT_RE, ''))
     .filter((part) => part.length > 0);
 }
@@ -99,24 +99,49 @@ export interface AlternativeSearchPort {
   }): Promise<{ readonly tracks: readonly PlayableTrack[] }>;
 }
 
-const ALTERNATIVE_PLATFORMS: ReadonlyArray<'kw' | 'wy' | 'kg' | 'tx' | 'mg'> = [
-  'kw',
+const ALTERNATIVE_PLATFORMS: ReadonlyArray<'kw' | 'wy' | 'kg' | 'tx'> = [
   'wy',
+  'kw',
   'kg',
   'tx',
-  'mg',
 ];
+
+const ALT_SEARCH_TIMEOUT_MS = 3500;
+
+function withSearchTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('alt search timeout')), timeoutMs);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 export function createAlternativeTrackFinder(
   discovery: AlternativeSearchPort
 ): (track: PlayableTrack) => Promise<readonly PlayableTrack[]> {
   return async (track) => {
-    const query = `${track.name} ${track.singer}`.trim();
+    const cleanSinger = track.singer
+      .normalize('NFKC')
+      .replace(/[()（）[\]【】]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const query = `${track.name} ${cleanSinger}`.trim();
     if (!query) return [];
     const platforms = ALTERNATIVE_PLATFORMS.filter((p) => p !== track.source);
     const settled = await Promise.allSettled(
       platforms.map((platform) =>
-        discovery.searchTracks({ query, platform, page: 1, limit: 8 })
+        withSearchTimeout(
+          discovery.searchTracks({ query, platform, page: 1, limit: 8 }),
+          ALT_SEARCH_TIMEOUT_MS
+        )
       )
     );
     const pool: PlayableTrack[] = [];

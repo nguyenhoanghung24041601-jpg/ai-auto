@@ -21,6 +21,7 @@ export {
   createCustomSourceManager,
   CustomSourceManager,
   isSourceTransportFailure,
+  probePlayableAudioUrl,
   QUALITY_PRIORITY,
 } from './sourceManager';
 export { CustomSourceError } from './types';

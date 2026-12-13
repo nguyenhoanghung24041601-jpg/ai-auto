@@ -4,7 +4,10 @@ import pkg from '../../package.json';
 import { APP_VERSION } from '../../src/appInfo';
 import { CoverResolver, buildDirectCoverUrl } from '../../src/core/cover';
 import { createCustomSourceManager } from '../../src/core/custom-source';
-import { createLxUtils } from '../../src/core/custom-source/runtime';
+import {
+  createHermesSafeFunctionToString,
+  createLxUtils,
+} from '../../src/core/custom-source/runtime';
 import { MusicDiscoveryService } from '../../src/core/discovery';
 import {
   pickAlternativeCandidates,
@@ -179,5 +182,101 @@ send(EVENT_NAMES.inited, { status: true, sources: { kw: { type: 'music', quality
     expect(rWy.sourceId).toBe('mp');
     expect(wyCalls).toBe(1);
     manager.disposeAll();
+  });
+
+  it('rejects dead 0ms URL-template sources via verifyResolvedUrl so live sources win the parallel race', async () => {
+    let deadCalls = 0;
+    const deadZeroMs = `/*!
+ * @name Dead 0ms Source
+ * @version 1.0.0
+ */
+const { EVENT_NAMES, on, send } = globalThis.lx;
+on(EVENT_NAMES.request, async ({ info }) => 'http://dead.example.test/' + info.musicInfo.songmid + '.mp3');
+send(EVENT_NAMES.inited, { status: true, sources: { kw: { type: 'music', qualitys: ['320k'] } } });`;
+
+    const liveSource = `/*!
+ * @name Live Real Source
+ * @version 1.0.0
+ */
+const { EVENT_NAMES, on, send } = globalThis.lx;
+on(EVENT_NAMES.request, ({ info }) => new Promise((resolve) => {
+  setTimeout(() => resolve('https://live.example.test/' + info.musicInfo.songmid + '.mp3'), 30);
+}));
+send(EVENT_NAMES.inited, { status: true, sources: { kw: { type: 'music', qualitys: ['320k'] } } });`;
+
+    const manager = createCustomSourceManager({
+      defaultQuality: 'auto',
+      verifyResolvedUrl: async (url) => {
+        if (url.includes('dead.example.test')) {
+          deadCalls += 1;
+          throw new Error('Audio URL unreachable (HTTP 521)');
+        }
+      },
+    });
+    await manager.addFromScript(deadZeroMs, { id: 'dead_src', setAsDefault: true });
+    await manager.addFromScript(liveSource, { id: 'live_src' });
+
+    const r1 = await manager.resolveMusicUrl({ platform: 'kw', musicInfo: { songmid: 'a' } });
+    expect(r1.sourceId).toBe('live_src');
+    expect(deadCalls).toBe(1);
+
+    // Dead source is now in cooldown for kw, so song 2 skips it completely
+    const r2 = await manager.resolveMusicUrl({ platform: 'kw', musicInfo: { songmid: 'b' } });
+    expect(r2.sourceId).toBe('live_src');
+    expect(deadCalls).toBe(1);
+    manager.disposeAll();
+  });
+
+  it('matches parenthesized singer aliases like "en (王翊恩)" against "en" or "王翊恩"', () => {
+    const original = t({
+      id: 'tx_00018SPx2ybYmO',
+      name: '如果爱忘了',
+      singer: 'en (王翊恩)',
+      source: 'tx',
+      durationSec: 213,
+    });
+    const kwAlias = t({
+      id: 'kw_1',
+      name: '如果爱忘了',
+      singer: 'en',
+      source: 'kw',
+      durationSec: 214,
+    });
+    const wyFull = t({
+      id: 'wy_2',
+      name: '如果爱忘了',
+      singer: 'en（王翊恩）',
+      source: 'wy',
+      durationSec: 214,
+    });
+    expect(scoreAlternativeCandidate(original, kwAlias)).toBeGreaterThan(0);
+    expect(scoreAlternativeCandidate(original, wyFull)).toBeGreaterThan(0);
+  });
+
+  it('normalizes Hermes [bytecode] Function.prototype.toString for selfDefending sources', () => {
+    const wrappedMultiline = createHermesSafeFunctionToString(
+      () => 'function () {\n    [bytecode]\n}'
+    );
+    const wrappedSingleLine = createHermesSafeFunctionToString(
+      () => 'function () { [bytecode] }'
+    );
+    const dummyFn = () => undefined;
+
+    const outMultiline = wrappedMultiline.call(dummyFn);
+    const outSingleLine = wrappedSingleLine.call(dummyFn);
+
+    expect(outMultiline).toBe("function(){return'x';}");
+    expect(outSingleLine).toBe("function(){return'x';}");
+    expect(outMultiline.search('(((.+)+)+)+$')).toBe(0);
+    expect(new RegExp("\\w+ *\\(\\) *{\\w+ *['|\"].+['|\"];? *}").test(outMultiline)).toBe(true);
+  });
+
+  it('preserves native and normal Function.prototype.toString outputs', () => {
+    const nativeStr = 'function fetch() { [native code] }';
+    const v8Str = 'function foo() { return 1; }';
+    const dummyFn = () => undefined;
+
+    expect(createHermesSafeFunctionToString(() => nativeStr).call(dummyFn)).toBe(nativeStr);
+    expect(createHermesSafeFunctionToString(() => v8Str).call(dummyFn)).toBe(v8Str);
   });
 });

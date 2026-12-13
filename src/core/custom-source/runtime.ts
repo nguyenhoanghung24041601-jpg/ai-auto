@@ -53,6 +53,38 @@ export function isValidAudioUrl(value: unknown): value is string {
   }
 }
 
+const HERMES_BYTECODE_MARKER = '[bytecode]';
+const HERMES_SAFE_FUNCTION_SOURCE = "function(){return'x';}";
+
+let hermesToStringPatched = false;
+
+export function createHermesSafeFunctionToString(
+  originalToString: (this: (...args: unknown[]) => unknown) => string
+): (this: (...args: unknown[]) => unknown) => string {
+  return function hermesSafeFunctionToString(
+    this: (...args: unknown[]) => unknown
+  ): string {
+    const result = originalToString.call(this);
+    if (typeof result === 'string' && result.includes(HERMES_BYTECODE_MARKER)) {
+      return HERMES_SAFE_FUNCTION_SOURCE;
+    }
+    return result;
+  };
+}
+
+export function ensureHermesFunctionToStringCompat(): void {
+  if (hermesToStringPatched) return;
+  hermesToStringPatched = true;
+  const probe = function () {
+    return 'ok';
+  }.toString();
+  if (!probe.includes(HERMES_BYTECODE_MARKER)) {
+    return;
+  }
+  const originalToString = Function.prototype.toString;
+  Function.prototype.toString = createHermesSafeFunctionToString(originalToString);
+}
+
 function toUint8Array(input: Uint8Array | ArrayBuffer): Uint8Array {
   return input instanceof Uint8Array ? input : new Uint8Array(input);
 }
@@ -296,6 +328,7 @@ export async function createCustomSourceRuntime(
   rawScript: string,
   options: CustomSourceRuntimeOptions = {}
 ): Promise<CustomSourceHandle> {
+  ensureHermesFunctionToStringCompat();
   const script = decodeCustomSourceScript(rawScript);
   const metadata: CustomSourceMetadata = parseScriptMetadata(script);
   const transport = options.transport ?? defaultFetchTransport;
@@ -437,6 +470,8 @@ export async function createCustomSourceRuntime(
     lx: lxApi,
     console: {
       log: (...args: unknown[]) => options.onLog?.('log', args),
+      info: (...args: unknown[]) => options.onLog?.('log', args),
+      debug: (...args: unknown[]) => options.onLog?.('log', args),
       warn: (...args: unknown[]) => options.onLog?.('warn', args),
       error: (...args: unknown[]) => options.onLog?.('error', args),
     },
@@ -444,6 +479,8 @@ export async function createCustomSourceRuntime(
     atob: (b64: string) => bytesToUtf8(base64ToBytes(b64)),
     setTimeout,
     clearTimeout,
+    setInterval,
+    clearInterval,
     URL,
     URLSearchParams,
     Promise,

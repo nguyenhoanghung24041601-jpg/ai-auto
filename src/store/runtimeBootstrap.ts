@@ -1,5 +1,6 @@
 import { createExpoAudioEngine } from '../core/audio/expoAudioEngine';
 import { createExpoFileSystemCacheAdapter } from '../core/cache/expoFileSystemAdapter';
+import { probePlayableAudioUrl } from '../core/custom-source';
 import { createExpoSqliteStorageAdapter } from '../core/storage/expoSqliteAdapter';
 import { useAppStore } from './useAppStore';
 
@@ -13,6 +14,7 @@ export function bootstrapIosRuntime(): void {
     engine: createExpoAudioEngine(),
     cacheFs: createExpoFileSystemCacheAdapter(),
     storage: createExpoSqliteStorageAdapter(),
+    verifyResolvedUrl: probePlayableAudioUrl,
   });
   void state.hydrateFromStorage();
 }

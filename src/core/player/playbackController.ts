@@ -692,8 +692,12 @@ export class PlaybackController {
       !this.isOfflineSource &&
       this.retriedFreshUrlTrackId !== current.id
     ) {
-      // Cached/signed CDN link may have expired — clear cache and retry once
+      // Cached/signed CDN link may have expired or source returned an unplayable stream —
+      // demote the failing source for this platform, clear cache, and retry once.
       this.retriedFreshUrlTrackId = current.id;
+      if (this.activeSourceId && this.activeSourceId !== 'offline-cache') {
+        this.sourceManager.markSourceFailed(this.activeSourceId, current.source);
+      }
       this.sourceManager.invalidateCachedUrl(current.source, toMusicInfoPayload(current));
       await this.engine.clearPreloaded?.();
       return this.loadCurrentTrack({ bypassUrlCache: true });

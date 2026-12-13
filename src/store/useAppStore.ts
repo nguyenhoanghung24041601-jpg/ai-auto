@@ -74,6 +74,7 @@ export interface StoreDependencies {
   cacheFs?: CacheFileSystemPort;
   discovery?: MusicDiscoveryService;
   storage?: StoragePort;
+  verifyResolvedUrl?: (url: string) => Promise<void>;
   syncTransport?: HttpTransport;
   syncWebSocketFactory?: WebSocketFactory;
   syncRsaKeyBits?: number;
@@ -882,6 +883,9 @@ export function createAppStore(initialDeps: StoreDependencies = {}) {
       bindRuntime(deps) {
         if (deps.storage) {
           storage = deps.storage;
+        }
+        if (deps.verifyResolvedUrl !== undefined) {
+          sourceManager.setUrlVerifier(deps.verifyResolvedUrl);
         }
         if (deps.discovery) {
           discovery = deps.discovery;
