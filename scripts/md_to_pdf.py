@@ -64,6 +64,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     padding: 5px 10px;
     border-radius: 4px;
     margin: 16px 0 8px 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
     page-break-after: avoid;
     break-after: avoid;
   }}
@@ -73,6 +75,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     border-left: 3.5px solid #c2410c;
     padding-left: 8px;
     margin: 12px 0 6px 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
     page-break-after: avoid;
     break-after: avoid;
   }}
@@ -85,6 +89,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     padding: 4px 8px;
     border-radius: 3px;
     margin: 10px 0 5px 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
     page-break-after: avoid;
     break-after: avoid;
   }}

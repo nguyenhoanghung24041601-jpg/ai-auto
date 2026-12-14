@@ -9,3 +9,6 @@
 | Triết học Mác - Lênin | Ôn tập cuối kỳ Triết học Mác - Lênin (Studocu) | TEXT_PDF | `triet-hoc-mac-lenin/on-tap-cuoi-ky-triet-hoc-mac-lenin-studocu.md` | 32 | `READY` |
 | Triết học Mác - Lênin | Ví dụ Triết học Mác - Lênin (Studocu) | TEXT_PDF | `triet-hoc-mac-lenin/vi-du-triet-hoc-mac-lenin-studocu.md` | 13 | `READY` |
 | Triết học Mác - Lênin | Giáo trình Triết học Mác - Lênin (Bộ GD&ĐT, 2021) | TEXT_PDF | `triet-hoc-mac-lenin/giao-trinh-triet-hoc-mac-lenin-bo-gd-dt-2021.md` | 238 | `READY` |
+| Lịch sử Việt Nam | Bài giảng LSVN Tập 1: Từ Nguyên thủy đến 1858 (136 trang) | TEXT_PDF | `lich-su-viet-nam/bai-giang-lsvn-tap-1-tu-nguyen-thuy-den-1858-136-trang.md` | 136 | `READY` |
+| Lịch sử Việt Nam | Bài giảng LSVN Tập 2: Giai đoạn 1858 - 1945 (103 trang) | TEXT_PDF | `lich-su-viet-nam/bai-giang-lsvn-tap-2-giai-doan-1858-1945-103-trang.md` | 103 | `READY` |
+| Lịch sử Việt Nam | Bài giảng LSVN Tập 3: Từ 1945 đến nay (92 trang) | TEXT_PDF | `lich-su-viet-nam/bai-giang-lsvn-tap-3-tu-1945-den-nay-92-trang.md` | 92 | `READY` |
