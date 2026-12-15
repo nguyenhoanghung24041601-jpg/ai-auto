@@ -48,9 +48,9 @@ jobs:
           "
 
   build-ipa:
-    name: Build Unsigned IPA (macos-latest arm64)
-    runs-on: macos-latest
-    timeout-minutes: 35
+    name: Build Unsigned IPA (macos-26-intel)
+    runs-on: macos-26-intel
+    timeout-minutes: 55
     needs: referee-gate
     steps:
       - name: Checkout repository
@@ -100,7 +100,7 @@ jobs:
             -sdk iphoneos \
             -derivedDataPath build \
             -quiet \
-            -jobs 3 \
+            -jobs 2 \
             COMPILER_INDEX_STORE_ENABLE=NO \
             DEBUG_INFORMATION_FORMAT=dwarf \
             CODE_SIGN_IDENTITY="" \
