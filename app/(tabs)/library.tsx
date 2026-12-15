@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  FolderPlus,
   ListMusic,
   Pencil,
   Play,
@@ -26,6 +27,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { PlaylistPickerModal } from '../../src/components/PlaylistPickerModal';
 import { ReorderableTrackList } from '../../src/components/ReorderableTrackList';
 import { TrackRow } from '../../src/components/TrackRow';
+import { pickAndImportLocalAudioFiles } from '../../src/core/importer/iosFileImporter';
 import {
   filterNamedItemsByQuery,
   filterTracksByQuery,
@@ -50,6 +52,7 @@ export default function LibraryScreen() {
   const deletePlaylist = useAppStore((s) => s.deletePlaylist);
   const removeTrackFromPlaylist = useAppStore((s) => s.removeTrackFromPlaylist);
   const reorderListTrack = useAppStore((s) => s.reorderListTrack);
+  const importLocalAudioTracks = useAppStore((s) => s.importLocalAudioTracks);
   const toggleFavorite = useAppStore((s) => s.toggleFavorite);
 
   const theme = getTheme(themeMode);
@@ -59,6 +62,7 @@ export default function LibraryScreen() {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [reorderMode, setReorderMode] = useState(false);
+  const [importingLocal, setImportingLocal] = useState(false);
   const [listQuery, setListQuery] = useState('');
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -100,6 +104,43 @@ export default function LibraryScreen() {
           ? selectedPlaylist.id
           : null;
   const canReorder = Boolean(activeListId && !trimmedListQuery && activeTracks.length > 1);
+
+  const handleImportLocalAudio = async () => {
+    if (importingLocal) return;
+    setImportingLocal(true);
+    try {
+      const picked = await pickAndImportLocalAudioFiles();
+      if (!picked) return;
+      if (picked.tracks.length === 0) {
+        Alert.alert(
+          'Không có file nhạc hợp lệ',
+          'Hãy chọn file âm thanh .mp3, .m4a, .flac, .wav, .aac hoặc .ogg.'
+        );
+        return;
+      }
+      const targetId = activeListId ?? 'default';
+      const targetLabel =
+        targetId === 'love'
+          ? 'Yêu thích'
+          : selectedPlaylist
+            ? selectedPlaylist.name
+            : 'Mặc định';
+      const count = importLocalAudioTracks(picked.tracks, targetId);
+      const skippedMsg =
+        picked.skippedCount > 0 ? ` (bỏ qua ${picked.skippedCount} file không hỗ trợ)` : '';
+      Alert.alert(
+        'Đã nhập nhạc local',
+        `Đã thêm ${count} bài vào "${targetLabel}"${skippedMsg}.`
+      );
+    } catch (err) {
+      Alert.alert(
+        'Không thể nhập nhạc local',
+        err instanceof Error ? err.message : String(err)
+      );
+    } finally {
+      setImportingLocal(false);
+    }
+  };
 
   const filteredTracks = useMemo(
     () => filterTracksByQuery(activeTracks, trimmedListQuery),
@@ -165,24 +206,45 @@ export default function LibraryScreen() {
     <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: theme.bg }]}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.text }]}>Thư viện</Text>
-        <Pressable
-          onPress={toggleSearchBar}
-          accessibilityLabel={searchOpen ? 'Đóng tìm kiếm trong thư viện' : 'Tìm trong thư viện'}
-          style={({ pressed }) => [
-            styles.headerSearchBtn,
-            {
-              backgroundColor: searchOpen ? theme.accentSoft : theme.surface,
-              borderColor: searchOpen ? theme.accentBorder : theme.border,
-            },
-            pressed && styles.pressed,
-          ]}
-        >
-          {searchOpen ? (
-            <X size={18} color={theme.accent} strokeWidth={2} />
-          ) : (
-            <Search size={18} color={theme.text} strokeWidth={1.85} />
-          )}
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => void handleImportLocalAudio()}
+            disabled={importingLocal}
+            accessibilityLabel="Nhập nhạc local"
+            style={({ pressed }) => [
+              styles.headerImportBtn,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+                opacity: importingLocal ? 0.55 : 1,
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            <FolderPlus size={16} color={theme.accent} strokeWidth={1.9} />
+            <Text style={[styles.headerImportText, { color: theme.text }]}>
+              {importingLocal ? 'Đang nhập...' : 'Nhập nhạc'}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={toggleSearchBar}
+            accessibilityLabel={searchOpen ? 'Đóng tìm kiếm trong thư viện' : 'Tìm trong thư viện'}
+            style={({ pressed }) => [
+              styles.headerSearchBtn,
+              {
+                backgroundColor: searchOpen ? theme.accentSoft : theme.surface,
+                borderColor: searchOpen ? theme.accentBorder : theme.border,
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            {searchOpen ? (
+              <X size={18} color={theme.accent} strokeWidth={2} />
+            ) : (
+              <Search size={18} color={theme.text} strokeWidth={1.85} />
+            )}
+          </Pressable>
+        </View>
       </View>
 
       {searchOpen ? (
@@ -606,6 +668,24 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerImportBtn: {
+    height: 38,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  headerImportText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   title: {
     fontSize: 28,

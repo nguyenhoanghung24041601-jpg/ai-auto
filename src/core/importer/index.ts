@@ -9,6 +9,14 @@ export {
   importFromLxmcBytes,
   importFromLxmcText,
 } from './lxmcDecoder';
+export {
+  buildLocalPlayableTrack,
+  inferLocalAudioQuality,
+  isSupportedLocalAudioFile,
+  parseLocalAudioFileName,
+  sanitizeLocalFileName,
+  SUPPORTED_LOCAL_AUDIO_EXTENSIONS,
+} from './localAudioParser';
 export { ImporterError } from './types';
 export type {
   ImportStats,

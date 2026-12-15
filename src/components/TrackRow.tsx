@@ -25,6 +25,7 @@ export function TrackRow({
   const themeMode = useAppStore((s) => s.themeMode);
   const isFav = useAppStore((s) => s.loveList.some((t) => t.id === track.id));
   const isCached = useAppStore((s) => s.offlineEntries.some((e) => e.trackId === track.id));
+  const isPlayableLocal = track.source === 'local' && !track.isLocalUnsupportedOnIos;
   const toggleFavorite = useAppStore((s) => s.toggleFavorite);
   const insertNextInQueue = useAppStore((s) => s.insertNextInQueue);
   const theme = getTheme(themeMode);
@@ -96,7 +97,7 @@ export function TrackRow({
               {track.source.toUpperCase()}
             </Text>
           </View>
-          {isCached ? (
+          {isCached || isPlayableLocal ? (
             <View style={[styles.tag, { backgroundColor: theme.accentSoft }]}>
               <Text style={[styles.tagText, { color: theme.accent }]}>OFFLINE</Text>
             </View>

@@ -1,6 +1,12 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { PlayableTrack } from '../player';
+import {
+  buildLocalPlayableTrack,
+  isSupportedLocalAudioFile,
+  sanitizeLocalFileName,
+} from './localAudioParser';
 import { LxIosPortableExport } from './types';
 
 export async function pickBackupFileBytes(): Promise<{
@@ -47,6 +53,61 @@ export async function pickCustomSourceScriptText(): Promise<{
     name: asset.name || 'custom-source.js',
     content,
   };
+}
+
+export function resolveIosLocalAudioUri(localFileName: string): string {
+  return new File(Paths.document, 'local_audio', localFileName).uri;
+}
+
+export async function pickAndImportLocalAudioFiles(): Promise<{
+  tracks: PlayableTrack[];
+  skippedCount: number;
+} | null> {
+  const result = await DocumentPicker.getDocumentAsync({
+    type: ['audio/*', 'public.audio', '*/*'],
+    copyToCacheDirectory: true,
+    multiple: true,
+  });
+
+  if (result.canceled || !result.assets || result.assets.length === 0) {
+    return null;
+  }
+
+  const localDir = new Directory(Paths.document, 'local_audio');
+  localDir.create({ idempotent: true, intermediates: true });
+
+  const tracks: PlayableTrack[] = [];
+  let skippedCount = 0;
+  const batchStamp = Date.now();
+
+  for (let idx = 0; idx < result.assets.length; idx += 1) {
+    const asset = result.assets[idx];
+    const fileName = asset.name || `track_${idx}.mp3`;
+    if (!isSupportedLocalAudioFile(fileName, asset.mimeType)) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const uniquePrefix = `${batchStamp}_${idx}`;
+    const storedFileName = sanitizeLocalFileName(fileName, uniquePrefix);
+    const sourceFile = new File(asset.uri);
+    const bytes = await sourceFile.bytes();
+
+    const destFile = new File(localDir, storedFileName);
+    destFile.create({ overwrite: true });
+    destFile.write(bytes);
+
+    tracks.push(
+      buildLocalPlayableTrack({
+        id: `local_ios_${uniquePrefix}`,
+        fileName,
+        storedFileName,
+        localUri: destFile.uri,
+      })
+    );
+  }
+
+  return { tracks, skippedCount };
 }
 
 export async function sharePortableBackupJson(

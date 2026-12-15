@@ -79,6 +79,7 @@ export interface StoreDependencies {
   syncTransport?: HttpTransport;
   syncWebSocketFactory?: WebSocketFactory;
   syncRsaKeyBits?: number;
+  resolveLocalFileUri?: (track: PlayableTrack) => string | null;
 }
 
 class MemoryAudioEngineFallback implements AudioEnginePort {
@@ -170,7 +171,10 @@ function playableToNormalized(track: PlayableTrack): NormalizedTrack {
     singer: track.singer,
     source: track.source,
     interval: formatDurationToInterval(track.durationSec),
-    isLocalUnsupportedOnIos: Boolean(track.isLocalUnsupportedOnIos || track.source === 'local'),
+    isLocalUnsupportedOnIos: Boolean(
+      track.isLocalUnsupportedOnIos ||
+        (track.source === 'local' && !track.localUri && !track.meta?.localFileName)
+    ),
     meta: {
       songId: track.songmid ?? track.id,
       albumName: track.albumName ?? '',
@@ -291,6 +295,7 @@ export interface AppStoreState {
   addTrackToPlaylist(playlistId: string, track: PlayableTrack): void;
   removeTrackFromPlaylist(playlistId: string, trackId: string): void;
   reorderListTrack(listId: string, fromIndex: number, toIndex: number): void;
+  importLocalAudioTracks(tracks: readonly PlayableTrack[], targetListId?: string): number;
   addSearchHistory(query: string): void;
   clearSearchHistory(): void;
 
@@ -922,6 +927,7 @@ export function createAppStore(initialDeps: StoreDependencies = {}) {
             sourceManager,
             cacheManager,
             findAlternativeTracks: (track) => findAlternativeTracks(track),
+            resolveLocalFileUri: deps.resolveLocalFileUri,
           });
           syncPlaybackSub();
         }
@@ -1162,6 +1168,30 @@ export function createAppStore(initialDeps: StoreDependencies = {}) {
           action: 'list_music_update_position',
           data: { listId, position: toIndex, ids: [movedTrack.id] },
         });
+      },
+
+      importLocalAudioTracks(tracks, targetListId = 'default') {
+        if (tracks.length === 0) return 0;
+        set((state) => {
+          if (targetListId === 'love') {
+            return { loveList: mergeTracksUnique(state.loveList, tracks, 'top') };
+          }
+          if (
+            targetListId !== 'default' &&
+            state.userLists.some((pl) => pl.id === targetListId)
+          ) {
+            return {
+              userLists: state.userLists.map((pl) =>
+                pl.id === targetListId
+                  ? { ...pl, tracks: mergeTracksUnique(pl.tracks, tracks, 'top') }
+                  : pl
+              ),
+            };
+          }
+          return { defaultList: mergeTracksUnique(state.defaultList, tracks, 'top') };
+        });
+        schedulePersistence();
+        return tracks.length;
       },
 
       addSearchHistory(query) {

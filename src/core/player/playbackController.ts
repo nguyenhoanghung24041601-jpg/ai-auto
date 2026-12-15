@@ -27,6 +27,7 @@ export interface PlayableTrack extends QueueTrack {
   readonly albumName?: string;
   readonly songmid?: string;
   readonly hash?: string;
+  readonly localUri?: string;
   readonly isLocalUnsupportedOnIos?: boolean;
   readonly meta?: Record<string, unknown>;
 }
@@ -53,6 +54,7 @@ export interface PlaybackControllerOptions {
   readonly findAlternativeTracks?: (
     track: PlayableTrack
   ) => Promise<readonly PlayableTrack[]>;
+  readonly resolveLocalFileUri?: (track: PlayableTrack) => string | null;
 }
 
 export type PlaybackStateListener = (snapshot: PlaybackControllerSnapshot) => void;
@@ -115,6 +117,7 @@ export class PlaybackController {
   private readonly sourceManager: CustomSourceManager;
   private readonly cacheManager?: AudioCacheManager;
   private readonly findAlternativeTracks?: PlaybackControllerOptions['findAlternativeTracks'];
+  private readonly resolveLocalFileUri?: PlaybackControllerOptions['resolveLocalFileUri'];
   private readonly trackDetails = new Map<string, PlayableTrack>();
   private readonly listeners = new Set<PlaybackStateListener>();
 
@@ -147,6 +150,23 @@ export class PlaybackController {
     this.sourceManager = options.sourceManager;
     this.cacheManager = options.cacheManager;
     this.findAlternativeTracks = options.findAlternativeTracks;
+    this.resolveLocalFileUri = options.resolveLocalFileUri;
+  }
+
+  private getPlayableLocalUri(track: PlayableTrack): string | null {
+    const resolved = this.resolveLocalFileUri?.(track);
+    if (typeof resolved === 'string' && resolved.trim().length > 0) {
+      return resolved.trim();
+    }
+    if (typeof track.localUri === 'string' && track.localUri.trim().length > 0) {
+      return track.localUri.trim();
+    }
+    return null;
+  }
+
+  private inferLocalQuality(track: PlayableTrack): AudioQuality {
+    const ext = String(track.meta?.ext ?? track.meta?.originalFileName ?? track.name ?? '').toLowerCase();
+    return ext.endsWith('.flac') || ext.endsWith('.wav') ? 'flac' : '320k';
   }
 
   async initialize(): Promise<void> {
@@ -418,7 +438,8 @@ export class PlaybackController {
     this.preloadedMeta = null;
     this.engine.setSingleLoop?.(this.queue.getState().mode === 'singleLoop');
 
-    if (track.isLocalUnsupportedOnIos || track.source === 'local') {
+    const localFileUri = this.getPlayableLocalUri(track);
+    if (!localFileUri && (track.isLocalUnsupportedOnIos || track.source === 'local')) {
       return this.handleActiveTrackError(
         `Local PC track "${track.name}" is not available on iOS`
       );
@@ -444,7 +465,12 @@ export class PlaybackController {
       let resolvedSourceId: string | null;
       let offline = false;
 
-      if (cached) {
+      if (localFileUri) {
+        playbackUrl = localFileUri;
+        resolvedQuality = this.inferLocalQuality(track);
+        resolvedSourceId = 'local-file';
+        offline = true;
+      } else if (cached) {
         playbackUrl = cached.fileUri;
         resolvedQuality = cached.quality;
         resolvedSourceId = 'offline-cache';
@@ -558,7 +584,8 @@ export class PlaybackController {
       return;
     }
     const nextTrack: PlayableTrack = this.trackDetails.get(nextBase.id) ?? nextBase;
-    if (nextTrack.isLocalUnsupportedOnIos || nextTrack.source === 'local') {
+    const nextLocalUri = this.getPlayableLocalUri(nextTrack);
+    if (!nextLocalUri && (nextTrack.isLocalUnsupportedOnIos || nextTrack.source === 'local')) {
       return;
     }
     if (
@@ -582,7 +609,12 @@ export class PlaybackController {
       let resolvedSourceId: string | null;
       let isOffline = false;
 
-      if (cached) {
+      if (nextLocalUri) {
+        playbackUrl = nextLocalUri;
+        resolvedQuality = this.inferLocalQuality(nextTrack);
+        resolvedSourceId = 'local-file';
+        isOffline = true;
+      } else if (cached) {
         playbackUrl = cached.fileUri;
         resolvedQuality = cached.quality;
         resolvedSourceId = 'offline-cache';
