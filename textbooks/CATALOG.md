@@ -12,3 +12,5 @@
 | Lịch sử Việt Nam | Bài giảng LSVN Tập 1: Từ Nguyên thủy đến 1858 (136 trang) | TEXT_PDF | `lich-su-viet-nam/bai-giang-lsvn-tap-1-tu-nguyen-thuy-den-1858-136-trang.md` | 136 | `READY` |
 | Lịch sử Việt Nam | Bài giảng LSVN Tập 2: Giai đoạn 1858 - 1945 (103 trang) | TEXT_PDF | `lich-su-viet-nam/bai-giang-lsvn-tap-2-giai-doan-1858-1945-103-trang.md` | 103 | `READY` |
 | Lịch sử Việt Nam | Bài giảng LSVN Tập 3: Từ 1945 đến nay (92 trang) | TEXT_PDF | `lich-su-viet-nam/bai-giang-lsvn-tap-3-tu-1945-den-nay-92-trang.md` | 92 | `READY` |
+| Cơ sở văn hóa Việt Nam | Câu hỏi ôn tập Cơ sở văn hóa Việt Nam SGU (Studocu) | TEXT_PDF | `co-so-van-hoa-viet-nam/cau-hoi-on-tap-co-so-van-hoa-viet-nam-sgu-studocu.md` | 9 | `READY` |
+| Cơ sở văn hóa Việt Nam | Cơ sở văn hóa Việt Nam — Trần Ngọc Thêm (NXB Giáo dục, 1999) | SCAN_PDF (OCR cục bộ) | `co-so-van-hoa-viet-nam/co-so-van-hoa-viet-nam-tran-ngoc-them-1999.md` | 334 | `READY` |
