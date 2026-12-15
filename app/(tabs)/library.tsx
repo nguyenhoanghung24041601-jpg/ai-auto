@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowUpDown,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -23,6 +24,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlaylistPickerModal } from '../../src/components/PlaylistPickerModal';
+import { ReorderableTrackList } from '../../src/components/ReorderableTrackList';
 import { TrackRow } from '../../src/components/TrackRow';
 import {
   filterNamedItemsByQuery,
@@ -47,6 +49,7 @@ export default function LibraryScreen() {
   const renamePlaylist = useAppStore((s) => s.renamePlaylist);
   const deletePlaylist = useAppStore((s) => s.deletePlaylist);
   const removeTrackFromPlaylist = useAppStore((s) => s.removeTrackFromPlaylist);
+  const reorderListTrack = useAppStore((s) => s.reorderListTrack);
   const toggleFavorite = useAppStore((s) => s.toggleFavorite);
 
   const theme = getTheme(themeMode);
@@ -55,6 +58,7 @@ export default function LibraryScreen() {
   const [tab, setTab] = useState<LibraryTab>('love');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [reorderMode, setReorderMode] = useState(false);
   const [listQuery, setListQuery] = useState('');
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -62,6 +66,7 @@ export default function LibraryScreen() {
   const [pickerTrack, setPickerTrack] = useState<PlayableTrack | null>(null);
 
   const toggleSearchBar = () => {
+    setReorderMode(false);
     setSearchOpen((prev) => {
       if (prev) {
         setListQuery('');
@@ -86,6 +91,15 @@ export default function LibraryScreen() {
   );
 
   const trimmedListQuery = listQuery.trim();
+  const activeListId: string | null =
+    tab === 'love'
+      ? 'love'
+      : tab === 'default'
+        ? 'default'
+        : selectedPlaylist
+          ? selectedPlaylist.id
+          : null;
+  const canReorder = Boolean(activeListId && !trimmedListQuery && activeTracks.length > 1);
 
   const filteredTracks = useMemo(
     () => filterTracksByQuery(activeTracks, trimmedListQuery),
@@ -224,6 +238,7 @@ export default function LibraryScreen() {
                   setTab(item.key);
                   setSelectedPlaylistId(null);
                   setListQuery('');
+                  setReorderMode(false);
                 }}
                 style={({ pressed }) => [
                   styles.tabChip,
@@ -376,6 +391,7 @@ export default function LibraryScreen() {
                       onPress={() => {
                         setSelectedPlaylistId(item.id);
                         setListQuery('');
+                        setReorderMode(false);
                       }}
                       style={styles.playlistMain}
                     >
@@ -422,6 +438,7 @@ export default function LibraryScreen() {
                         onPress={() => {
                           setSelectedPlaylistId(item.id);
                           setListQuery('');
+                          setReorderMode(false);
                         }}
                         style={styles.chevronBtn}
                       >
@@ -442,6 +459,7 @@ export default function LibraryScreen() {
                 onPress={() => {
                   setSelectedPlaylistId(null);
                   setListQuery('');
+                  setReorderMode(false);
                 }}
                 style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
               >
@@ -457,71 +475,111 @@ export default function LibraryScreen() {
           {activeTracks.length > 0 ? (
             <View style={styles.playAllRow}>
               <Text style={[styles.countLabel, { color: theme.textSecondary }]}>
-                {trimmedListQuery
-                  ? `Tìm thấy ${filteredTracks.length} / ${activeTracks.length} bài hát`
-                  : `${activeTracks.length} bài hát`}
+                {reorderMode && canReorder
+                  ? 'Kéo biểu tượng ≡ để sắp xếp'
+                  : trimmedListQuery
+                    ? `Tìm thấy ${filteredTracks.length} / ${activeTracks.length} bài hát`
+                    : `${activeTracks.length} bài hát`}
               </Text>
-              {filteredTracks.length > 0 ? (
-                <Pressable
-                  onPress={() => void playTracks(filteredTracks, 0)}
-                  style={({ pressed }) => [
-                    styles.playAllBtn,
-                    { backgroundColor: theme.accent },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Play
-                    size={13}
-                    color={theme.accentText}
-                    fill={theme.accentText}
-                    strokeWidth={2}
-                  />
-                  <Text style={[styles.playAllText, { color: theme.accentText }]}>
-                    Phát tất cả
-                  </Text>
-                </Pressable>
-              ) : null}
+              <View style={styles.playAllActions}>
+                {canReorder ? (
+                  <Pressable
+                    onPress={() => setReorderMode((prev) => !prev)}
+                    style={({ pressed }) => [
+                      styles.reorderToggleBtn,
+                      {
+                        backgroundColor: reorderMode ? theme.accentSoft : theme.surface,
+                        borderColor: reorderMode ? theme.accentBorder : theme.border,
+                      },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {reorderMode ? (
+                      <Check size={14} color={theme.accent} strokeWidth={2} />
+                    ) : (
+                      <ArrowUpDown size={14} color={theme.textSecondary} strokeWidth={1.85} />
+                    )}
+                    <Text
+                      style={[
+                        styles.reorderToggleText,
+                        { color: reorderMode ? theme.accent : theme.textSecondary },
+                      ]}
+                    >
+                      {reorderMode ? 'Xong' : 'Sắp xếp'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {filteredTracks.length > 0 && !(reorderMode && canReorder) ? (
+                  <Pressable
+                    onPress={() => void playTracks(filteredTracks, 0)}
+                    style={({ pressed }) => [
+                      styles.playAllBtn,
+                      { backgroundColor: theme.accent },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Play
+                      size={13}
+                      color={theme.accentText}
+                      fill={theme.accentText}
+                      strokeWidth={2}
+                    />
+                    <Text style={[styles.playAllText, { color: theme.accentText }]}>
+                      Phát tất cả
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           ) : null}
 
-          <FlatList
-            data={filteredTracks}
-            keyExtractor={(item, idx) => `${item.id}_${idx}`}
-            contentContainerStyle={{ paddingBottom: bottomInset }}
-            ListEmptyComponent={
-              <View style={styles.empty}>
-                <Text style={[styles.emptyText, { color: theme.textMuted }]}>
-                  {trimmedListQuery
-                    ? `Không tìm thấy bài hát nào khớp "${trimmedListQuery}"`
-                    : 'Danh sách đang trống'}
-                </Text>
-              </View>
-            }
-            renderItem={({ item, index }) => {
-              const originalIndex = activeTracks.findIndex((t) => t.id === item.id);
-              return (
-                <TrackRow
-                  track={item}
-                  index={index}
-                  isActive={currentTrackId === item.id}
-                  onPress={() =>
-                    void playTracks(
-                      activeTracks,
-                      originalIndex >= 0 ? originalIndex : index
-                    )
-                  }
-                  onAddToPlaylist={() => setPickerTrack(item)}
-                  onRemove={
-                    selectedPlaylist
-                      ? () => removeTrackFromPlaylist(selectedPlaylist.id, item.id)
-                      : tab === 'love'
-                        ? () => toggleFavorite(item)
-                        : undefined
-                  }
-                />
-              );
-            }}
-          />
+          {reorderMode && canReorder && activeListId ? (
+            <ReorderableTrackList
+              tracks={activeTracks}
+              currentTrackId={currentTrackId}
+              bottomInset={bottomInset}
+              onReorder={(from, to) => reorderListTrack(activeListId, from, to)}
+            />
+          ) : (
+            <FlatList
+              data={filteredTracks}
+              keyExtractor={(item, idx) => `${item.id}_${idx}`}
+              contentContainerStyle={{ paddingBottom: bottomInset }}
+              ListEmptyComponent={
+                <View style={styles.empty}>
+                  <Text style={[styles.emptyText, { color: theme.textMuted }]}>
+                    {trimmedListQuery
+                      ? `Không tìm thấy bài hát nào khớp "${trimmedListQuery}"`
+                      : 'Danh sách đang trống'}
+                  </Text>
+                </View>
+              }
+              renderItem={({ item, index }) => {
+                const originalIndex = activeTracks.findIndex((t) => t.id === item.id);
+                return (
+                  <TrackRow
+                    track={item}
+                    index={index}
+                    isActive={currentTrackId === item.id}
+                    onPress={() =>
+                      void playTracks(
+                        activeTracks,
+                        originalIndex >= 0 ? originalIndex : index
+                      )
+                    }
+                    onAddToPlaylist={() => setPickerTrack(item)}
+                    onRemove={
+                      selectedPlaylist
+                        ? () => removeTrackFromPlaylist(selectedPlaylist.id, item.id)
+                        : tab === 'love'
+                          ? () => toggleFavorite(item)
+                          : undefined
+                    }
+                  />
+                );
+              }}
+            />
+          )}
         </View>
       )}
 
@@ -753,6 +811,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 10,
+  },
+  playAllActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  reorderToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  reorderToggleText: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
   },
   countLabel: {
     fontSize: 13,

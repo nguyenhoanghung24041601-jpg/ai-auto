@@ -14,6 +14,7 @@ import {
   ManagedSourceSummary,
 } from '../core/custom-source';
 import { createMusicDiscoveryService, MusicDiscoveryService } from '../core/discovery';
+import { reorderTracksArray } from '../core/library';
 import {
   exportIosPortableData,
   exportPlayListV2LxmcBytes,
@@ -289,6 +290,7 @@ export interface AppStoreState {
   deletePlaylist(playlistId: string): void;
   addTrackToPlaylist(playlistId: string, track: PlayableTrack): void;
   removeTrackFromPlaylist(playlistId: string, trackId: string): void;
+  reorderListTrack(listId: string, fromIndex: number, toIndex: number): void;
   addSearchHistory(query: string): void;
   clearSearchHistory(): void;
 
@@ -1118,6 +1120,47 @@ export function createAppStore(initialDeps: StoreDependencies = {}) {
         pushLocalSyncAction({
           action: 'list_music_remove',
           data: { listId: playlistId, ids: [trackId] },
+        });
+      },
+
+      reorderListTrack(listId, fromIndex, toIndex) {
+        const current = get();
+        const targetList =
+          listId === 'default'
+            ? current.defaultList
+            : listId === 'love'
+              ? current.loveList
+              : current.userLists.find((pl) => pl.id === listId)?.tracks ?? null;
+        if (!targetList) return;
+        if (
+          fromIndex === toIndex ||
+          fromIndex < 0 ||
+          toIndex < 0 ||
+          fromIndex >= targetList.length ||
+          toIndex >= targetList.length
+        ) {
+          return;
+        }
+        const movedTrack = targetList[fromIndex];
+        set((state) => {
+          if (listId === 'default') {
+            return { defaultList: reorderTracksArray(state.defaultList, fromIndex, toIndex) };
+          }
+          if (listId === 'love') {
+            return { loveList: reorderTracksArray(state.loveList, fromIndex, toIndex) };
+          }
+          return {
+            userLists: state.userLists.map((pl) =>
+              pl.id === listId
+                ? { ...pl, tracks: reorderTracksArray(pl.tracks, fromIndex, toIndex) }
+                : pl
+            ),
+          };
+        });
+        schedulePersistence();
+        pushLocalSyncAction({
+          action: 'list_music_update_position',
+          data: { listId, position: toIndex, ids: [movedTrack.id] },
         });
       },
 
